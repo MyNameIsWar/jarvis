@@ -43,7 +43,8 @@ Write-Host "==> Compiling AutoHotkey scripts"
 $AhkDir = Join-Path $Root "target\ahk-$AhkVersion"
 if (-not (Test-Path (Join-Path $AhkDir "Compiler\Ahk2Exe.exe"))) {
     $zip = Join-Path $env:TEMP "ahk-$AhkVersion.zip"
-    Invoke-WebRequest "https://www.autohotkey.com/download/1.1/AutoHotkey_$AhkVersion.zip" -OutFile $zip
+    # GitHub mirror: autohotkey.com is behind a Cloudflare challenge that blocks CI downloads
+    Invoke-WebRequest "https://github.com/AutoHotkey/AutoHotkey/releases/download/v$AhkVersion/AutoHotkey_$AhkVersion.zip" -OutFile $zip
     Expand-Archive $zip -DestinationPath $AhkDir -Force
 }
 $Ahk2Exe = Join-Path $AhkDir "Compiler\Ahk2Exe.exe"
