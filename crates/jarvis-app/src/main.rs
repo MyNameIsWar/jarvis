@@ -2,13 +2,14 @@ use jarvis_core::slots;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use parking_lot::Mutex;
 
 // include core
 use jarvis_core::{
     audio, audio_processing, commands, config, db, listener, recorder, stt, intent,
     ipc::{self, IpcAction},
     i18n, voices, models,
-    APP_CONFIG_DIR, APP_LOG_DIR, COMMANDS_LIST, DB,
+    APP_CONFIG_DIR, APP_LOG_DIR, DB,
 };
 
 // include log
@@ -81,7 +82,7 @@ fn main() -> Result<(), String> {
         }
     };
     info!("Commands initialized. Count: {}, List: {:?}", cmds.len(), commands::list_paths(&cmds));
-    COMMANDS_LIST.set(cmds).unwrap();
+    commands::set_list(cmds);
 
     // init audio
     if audio::init().is_err() {
@@ -102,7 +103,7 @@ fn main() -> Result<(), String> {
 
     // init intent-recognition engine
     rt.block_on(async {
-        if let Err(e) = intent::init(COMMANDS_LIST.get().unwrap()).await {
+        if let Err(e) = intent::init(&commands::list()).await {
             error!("Failed to initialize intent classifier: {}", e);
             app::close(1);
         }
@@ -121,9 +122,20 @@ fn main() -> Result<(), String> {
     info!("Initializing IPC...");
     ipc::init();
 
-    // channel for text commands (manually written in the GUI)
+    // channel for text commands (manually written in the GUI, or run by "steps" commands)
     let (text_cmd_tx, text_cmd_rx) = mpsc::channel::<String>();
 
+    // command builder hooks: run a phrase later, reload after a pack was toggled
+    let phrase_tx = Mutex::new(text_cmd_tx.clone());
+    commands::runner::set_phrase_handler(move |phrase| {
+        if let Err(e) = phrase_tx.lock().send(phrase) {
+            error!("Failed to queue phrase: {}", e);
+        }
+    });
+    let reload_rt = Arc::clone(&rt);
+    commands::runner::set_reload_handler(move || reload_commands(&reload_rt));
+
+    let ipc_action_rt = Arc::clone(&rt);
     ipc::set_action_handler(move |action| {
         match action {
             IpcAction::Stop => {
@@ -132,7 +144,9 @@ fn main() -> Result<(), String> {
             }
             IpcAction::ReloadCommands => {
                 info!("Received reload commands request");
-                // TODO: implement reload
+                let rt = Arc::clone(&ipc_action_rt);
+                // retraining can take a moment, keep the IPC thread responsive
+                std::thread::spawn(move || reload_commands(&rt));
             }
             IpcAction::SetMuted { muted } => {
                 info!("Received mute request: {}", muted);
@@ -166,6 +180,26 @@ fn main() -> Result<(), String> {
     tray::init_blocking(settings);
 
     Ok(())
+}
+
+/// Re-read command packs from disk and retrain intent recognition.
+fn reload_commands(rt: &tokio::runtime::Runtime) {
+    match commands::parse_commands() {
+        Ok(cmds) => {
+            info!("Reloaded commands. Count: {}", cmds.iter().map(|c| c.commands.len()).sum::<usize>());
+            commands::set_list(cmds);
+        }
+        Err(e) => {
+            warn!("Failed to reload commands: {}", e);
+            commands::set_list(Vec::new());
+        }
+    }
+    let list = commands::list();
+    rt.block_on(async {
+        if let Err(e) = intent::reload(&list).await {
+            error!("Failed to retrain intent classifier: {}", e);
+        }
+    });
 }
 
 pub fn should_stop() -> bool {

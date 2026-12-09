@@ -49,17 +49,27 @@ ndarray = { workspace = true, optional = true }
 tokenizers = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 
+enigo = { version = "0.6", optional = true }
+sysinfo = { workspace = true, optional = true }
+
 [target.'cfg(windows)'.dependencies]
 winrt-notification = { workspace = true, optional = true }
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [features]
 default = ["jarvis_app"]
 jarvis_app = [
     "intent",
+    "steps",
     "vosk", "intent-classifier", "fastembed", "tokio", "nnnoiseless", "tokio-tungstenite", "futures-util",
     "lua",
     "ort", "ndarray", "tokenizers", "regex",]
 
 intent = ["intent-classifier", "tokio", "fastembed"]
 lua = ["mlua", "reqwest", "winrt-notification"]
+# command builder runner ("steps" commands)
+steps = ["enigo", "sysinfo", "reqwest", "winrt-notification", "windows-sys"]
 lua_only = ["lua", "tokio"]

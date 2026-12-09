@@ -40,6 +40,18 @@ pub async fn init(commands: &Vec<JCommandsList>) -> Result<(), String> {
     Ok(())
 }
 
+/// Retrain the active backend after the command list changed.
+pub async fn reload(commands: &[JCommandsList]) -> Result<(), String> {
+    match BACKEND.get().map(|s| s.as_str()) {
+        None | Some("none") => Ok(()),
+        Some("intent-classifier") => intentclassifier::init(commands).await,
+        Some(model_id) => {
+            let model = models::embedding::load(models::registry(), model_id)?;
+            embeddingclassifier::init_with_model(model, commands)
+        }
+    }
+}
+
 pub async fn classify(text: &str) -> Option<(String, f64)> {
     match BACKEND.get()?.as_str() {
         "none" => None,

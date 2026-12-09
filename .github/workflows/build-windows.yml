@@ -31,5 +31,5 @@ jobs:
       - name: Build Rust workspace
         run: cargo build --workspace --locked
 
-      - name: Test command packs
-        run: cargo test -p jarvis-core --no-default-features --lib --locked
+      - name: Test command packs and builder engine
+        run: cargo test -p jarvis-core --no-default-features --features steps --lib --locked

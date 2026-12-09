@@ -1,0 +1,684 @@
+// Executes "steps" commands built in the command builder.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+use once_cell::sync::{Lazy, OnceCell};
+use parking_lot::Mutex;
+use rand::seq::SliceRandom;
+
+use super::steps::{self, ClickKind, CompareOp, HttpMethod, MouseButton, Node, Step};
+use super::{JCommand, SlotValue};
+use crate::i18n;
+
+const MAX_REPEAT: u32 = 1000;
+const MAX_WHILE: u32 = 10_000;
+
+/// Variables shared by all commands while the assistant is running.
+static VARIABLES: Lazy<Mutex<HashMap<String, String>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+type PhraseHandler = Arc<dyn Fn(String) + Send + Sync>;
+type ReloadHandler = Arc<dyn Fn() + Send + Sync>;
+
+static PHRASE_HANDLER: OnceCell<PhraseHandler> = OnceCell::new();
+static RELOAD_HANDLER: OnceCell<ReloadHandler> = OnceCell::new();
+
+/// Called by the app: how to run a phrase as if it was spoken (queued after the current command).
+pub fn set_phrase_handler(f: impl Fn(String) + Send + Sync + 'static) {
+    let _ = PHRASE_HANDLER.set(Arc::new(f));
+}
+
+/// Called by the app: how to reload commands after a pack was toggled.
+pub fn set_reload_handler(f: impl Fn() + Send + Sync + 'static) {
+    let _ = RELOAD_HANDLER.set(Arc::new(f));
+}
+
+pub fn get_var(name: &str) -> Option<String> {
+    VARIABLES.lock().get(name).cloned()
+}
+
+pub fn set_var(name: &str, value: &str) {
+    VARIABLES.lock().insert(name.to_string(), value.to_string());
+}
+
+enum Flow {
+    Next,
+    Break,
+}
+
+struct Ctx<'a> {
+    cmd_path: &'a Path,
+    phrase: String,
+    locals: HashMap<String, String>,
+}
+
+impl Ctx<'_> {
+    fn lookup(&self, name: &str) -> Option<String> {
+        if let Some(v) = self.locals.get(name) {
+            return Some(v.clone());
+        }
+        if matches!(name, "фраза" | "phrase") {
+            return Some(self.phrase.clone());
+        }
+        get_var(name)
+    }
+
+    fn fill(&self, text: &str) -> String {
+        steps::fill_template(text, |n| self.lookup(n))
+    }
+}
+
+pub fn run(
+    cmd_path: &Path,
+    cmd: &JCommand,
+    phrase: Option<&str>,
+    slots: Option<&HashMap<String, SlotValue>>,
+) -> Result<bool, String> {
+    let tree = steps::parse_blocks(&cmd.steps).map_err(|e| format!("{}: {}", cmd.id, e))?;
+    let phrase = phrase.unwrap_or("").to_string();
+
+    let mut locals = HashMap::new();
+
+    // values from "{placeholder}" patterns in the command's phrases
+    if !phrase.is_empty() {
+        let lang = i18n::get_language();
+        let mut patterns: Vec<String> = cmd.get_phrases(&lang).iter().cloned().collect();
+        patterns.extend(cmd.get_all_phrases());
+        for p in patterns.iter().filter(|p| p.contains('{')) {
+            if let Some(values) = steps::match_pattern(p, &phrase) {
+                locals.extend(values);
+                break;
+            }
+        }
+    }
+
+    // slots from the slot extractor win over pattern matches
+    if let Some(slots) = slots {
+        for (k, v) in slots {
+            let text = match v {
+                SlotValue::Text(t) => t.clone(),
+                SlotValue::Number(n) => n.to_string(),
+            };
+            locals.insert(k.clone(), text);
+        }
+    }
+
+    let mut ctx = Ctx { cmd_path, phrase, locals };
+    info!("Running steps command '{}' ({} steps)", cmd.id, cmd.steps.len());
+    run_nodes(&tree, &mut ctx)?;
+    Ok(false)
+}
+
+fn run_nodes(nodes: &[Node], ctx: &mut Ctx) -> Result<Flow, String> {
+    for node in nodes {
+        if let Flow::Break = run_node(node, ctx)? {
+            return Ok(Flow::Break);
+        }
+    }
+    Ok(Flow::Next)
+}
+
+fn run_node(node: &Node, ctx: &mut Ctx) -> Result<Flow, String> {
+    match node {
+        Node::Step(step) => run_step(step, ctx),
+        Node::If { cond, then, otherwise } => {
+            if check(cond, ctx)? {
+                run_nodes(then, ctx)
+            } else {
+                run_nodes(otherwise, ctx)
+            }
+        }
+        Node::Random(children) => match children.choose(&mut rand::thread_rng()) {
+            Some(child) => run_node(child, ctx),
+            None => Ok(Flow::Next),
+        },
+        Node::Repeat { times, body } => {
+            for _ in 0..(*times).min(MAX_REPEAT) {
+                if let Flow::Break = run_nodes(body, ctx)? {
+                    break;
+                }
+            }
+            Ok(Flow::Next)
+        }
+        Node::While { cond, body } => {
+            let mut n = 0;
+            while check(cond, ctx)? {
+                n += 1;
+                if n > MAX_WHILE {
+                    return Err(format!("loop stopped after {} iterations", MAX_WHILE));
+                }
+                if let Flow::Break = run_nodes(body, ctx)? {
+                    break;
+                }
+            }
+            Ok(Flow::Next)
+        }
+    }
+}
+
+fn compare(left: &str, op: &CompareOp, right: &str) -> bool {
+    let num = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
+    match op {
+        CompareOp::Eq => left.trim().to_lowercase() == right.trim().to_lowercase(),
+        CompareOp::Ne => left.trim().to_lowercase() != right.trim().to_lowercase(),
+        CompareOp::Contains => left.to_lowercase().contains(&right.to_lowercase()),
+        CompareOp::Gt => matches!((num(left), num(right)), (Some(a), Some(b)) if a > b),
+        CompareOp::Lt => matches!((num(left), num(right)), (Some(a), Some(b)) if a < b),
+        CompareOp::Empty => left.trim().is_empty(),
+        CompareOp::NotEmpty => !left.trim().is_empty(),
+    }
+}
+
+fn check(cond: &Step, ctx: &Ctx) -> Result<bool, String> {
+    match cond {
+        Step::IfAppActive { apps } => {
+            let active = platform::foreground_process().unwrap_or_default();
+            Ok(apps.iter().any(|a| process_matches(&active, &ctx.fill(a))))
+        }
+        Step::IfAppRunning { apps } => {
+            let running = platform::running_processes();
+            Ok(apps.iter().any(|a| {
+                let a = ctx.fill(a);
+                running.iter().any(|p| process_matches(p, &a))
+            }))
+        }
+        Step::IfVar { name, op, value } | Step::WhileVar { name, op, value } => {
+            let left = ctx.lookup(name).unwrap_or_default();
+            Ok(compare(&left, op, &ctx.fill(value)))
+        }
+        Step::IfSiteOpen { .. } | Step::IfSiteSelection => Err(not_yet(cond)),
+        other => Err(format!("`{}` is not a condition", steps::step_name(other))),
+    }
+}
+
+fn process_matches(process: &str, wanted: &str) -> bool {
+    let strip = |s: &str| s.trim().trim_end_matches(".exe").trim_end_matches(".EXE").to_lowercase();
+    !wanted.trim().is_empty() && strip(process) == strip(wanted)
+}
+
+fn not_yet(step: &Step) -> String {
+    format!("`{}` is not supported in this version yet", steps::step_name(step))
+}
+
+fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
+    debug!("step: {:?}", step);
+    match step {
+        Step::Break => return Ok(Flow::Break),
+        Step::Comment { .. } => {}
+
+        Step::Open { target, args } => {
+            let target = resolve_local(ctx.cmd_path, &ctx.fill(target));
+            let args: Vec<String> = args.iter().map(|a| ctx.fill(a)).collect();
+            platform::open(&target, &args).map_err(|e| format!("open {}: {}", target, e))?;
+        }
+        Step::Close { process } => platform::close(&ctx.fill(process))?,
+        Step::ShowWindow { process } => platform::show_window(&ctx.fill(process))?,
+
+        Step::Http { method, url, body, save_to } => {
+            let url = ctx.fill(url);
+            let client = reqwest::blocking::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let req = match method {
+                HttpMethod::Get => client.get(&url),
+                HttpMethod::Post => client.post(&url),
+                HttpMethod::Put => client.put(&url),
+                HttpMethod::Delete => client.delete(&url),
+            };
+            let req = if body.is_empty() { req } else { req.body(ctx.fill(body)) };
+            let text = req.send().and_then(|r| r.text()).map_err(|e| format!("HTTP {}: {}", url, e))?;
+            if !save_to.is_empty() {
+                set_var(save_to, &text);
+            }
+        }
+
+        Step::Bat { script, wait } => platform::run_bat(&ctx.fill(script), *wait)?,
+        Step::Say { text } => platform::say(&ctx.fill(text))?,
+        Step::Play { sound } => {
+            let sound = ctx.fill(sound);
+            let as_path = resolve_local(ctx.cmd_path, &sound);
+            if Path::new(&as_path).is_file() {
+                crate::audio::play_sound(&PathBuf::from(as_path));
+            } else {
+                crate::voices::play_random_from(&[sound]);
+            }
+        }
+        Step::RunPhrase { phrase } => {
+            let phrase = ctx.fill(phrase);
+            match PHRASE_HANDLER.get() {
+                Some(h) => h(phrase),
+                None => return Err("running phrases is not available here".into()),
+            }
+        }
+
+        Step::Wait { ms } => std::thread::sleep(Duration::from_millis(*ms)),
+        Step::Schedule { phrase, delay_ms } => {
+            let phrase = ctx.fill(phrase);
+            let handler = PHRASE_HANDLER.get().cloned()
+                .ok_or("running phrases is not available here")?;
+            let delay = Duration::from_millis(*delay_ms);
+            std::thread::spawn(move || {
+                std::thread::sleep(delay);
+                handler(phrase);
+            });
+        }
+        Step::SetVar { name, value } => {
+            let value = ctx.fill(value);
+            ctx.locals.remove(name);
+            set_var(name, &value);
+        }
+        Step::TogglePack { pack, enabled } => {
+            let pack = ctx.fill(pack);
+            let now = enabled.unwrap_or_else(|| !super::is_pack_enabled(&pack));
+            super::set_pack_enabled(&pack, now)?;
+            if let Some(reload) = RELOAD_HANDLER.get() {
+                reload();
+            }
+        }
+        Step::Notify { title, text } => {
+            let title = if title.is_empty() { "Jarvis".to_string() } else { ctx.fill(title) };
+            platform::notify(&title, &ctx.fill(text));
+        }
+
+        Step::Keys { combo } => input::keys(&ctx.fill(combo))?,
+        Step::MoveCursor { x, y, relative } => input::move_cursor(*x, *y, *relative)?,
+        Step::Mouse { button, kind } => input::mouse(button, kind)?,
+        Step::Scroll { amount, horizontal } => input::scroll(*amount, *horizontal)?,
+        Step::TypeText { text } => input::type_text(&ctx.fill(text))?,
+
+        Step::WaitPhrase { .. } | Step::AimCursor | Step::HoverElement { .. }
+        | Step::WebOpen { .. } | Step::WebJs { .. } | Step::WebClick { .. } | Step::WebFocus { .. }
+        | Step::WebSelect { .. } | Step::WebOpenSelect { .. } | Step::WebGetText { .. }
+        | Step::WebPopup { .. } | Step::WebFetchText { .. } => return Err(not_yet(step)),
+
+        // blocks never reach here: parse_blocks turns them into nodes
+        Step::IfAppActive { .. } | Step::IfAppRunning { .. } | Step::IfSiteOpen { .. }
+        | Step::IfSiteSelection | Step::IfVar { .. } | Step::Random | Step::Repeat { .. }
+        | Step::WhileVar { .. } | Step::Else | Step::End => {
+            return Err(format!("unexpected `{}`", steps::step_name(step)));
+        }
+    }
+    Ok(Flow::Next)
+}
+
+/// Paths without a folder are looked up next to command.toml first.
+fn resolve_local(cmd_path: &Path, target: &str) -> String {
+    let local = cmd_path.join(target);
+    if !target.contains("://") && local.exists() {
+        local.to_string_lossy().to_string()
+    } else {
+        target.to_string()
+    }
+}
+
+mod input {
+    use super::{ClickKind, MouseButton};
+    use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+
+    fn enigo() -> Result<Enigo, String> {
+        Enigo::new(&Settings::default()).map_err(|e| format!("input: {}", e))
+    }
+
+    fn parse_key(name: &str) -> Result<Key, String> {
+        let n = name.trim().to_lowercase();
+        let key = match n.as_str() {
+            "ctrl" | "control" | "ктрл" => Key::Control,
+            "shift" | "шифт" => Key::Shift,
+            "alt" | "альт" => Key::Alt,
+            "win" | "meta" | "super" | "вин" => Key::Meta,
+            "enter" | "return" | "ввод" => Key::Return,
+            "esc" | "escape" => Key::Escape,
+            "tab" => Key::Tab,
+            "space" | "пробел" => Key::Space,
+            "backspace" => Key::Backspace,
+            "delete" | "del" => Key::Delete,
+            "up" => Key::UpArrow,
+            "down" => Key::DownArrow,
+            "left" => Key::LeftArrow,
+            "right" => Key::RightArrow,
+            "home" => Key::Home,
+            "end" => Key::End,
+            "pageup" | "pgup" => Key::PageUp,
+            "pagedown" | "pgdn" => Key::PageDown,
+            "printscreen" | "prtsc" => Key::PrintScr,
+            "volumeup" => Key::VolumeUp,
+            "volumedown" => Key::VolumeDown,
+            "volumemute" | "mute" => Key::VolumeMute,
+            "playpause" => Key::MediaPlayPause,
+            "next" => Key::MediaNextTrack,
+            "prev" | "previous" => Key::MediaPrevTrack,
+            f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<u8>().is_ok() => {
+                match f[1..].parse::<u8>().unwrap() {
+                    1 => Key::F1, 2 => Key::F2, 3 => Key::F3, 4 => Key::F4, 5 => Key::F5, 6 => Key::F6,
+                    7 => Key::F7, 8 => Key::F8, 9 => Key::F9, 10 => Key::F10, 11 => Key::F11, 12 => Key::F12,
+                    _ => return Err(format!("unknown key `{}`", name)),
+                }
+            }
+            s if s.chars().count() == 1 => Key::Unicode(s.chars().next().unwrap()),
+            _ => return Err(format!("unknown key `{}`", name)),
+        };
+        Ok(key)
+    }
+
+    pub fn keys(combo: &str) -> Result<(), String> {
+        let keys: Vec<Key> = combo.split('+').map(parse_key).collect::<Result<_, _>>()?;
+        if keys.is_empty() {
+            return Err("empty key combination".into());
+        }
+        let mut e = enigo()?;
+        for k in &keys {
+            e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+        }
+        for k in keys.iter().rev() {
+            e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn type_text(text: &str) -> Result<(), String> {
+        enigo()?.text(text).map_err(|e| e.to_string())
+    }
+
+    pub fn move_cursor(x: i32, y: i32, relative: bool) -> Result<(), String> {
+        let coord = if relative { Coordinate::Rel } else { Coordinate::Abs };
+        enigo()?.move_mouse(x, y, coord).map_err(|e| e.to_string())
+    }
+
+    pub fn mouse(button: &MouseButton, kind: &ClickKind) -> Result<(), String> {
+        let b = match button {
+            MouseButton::Left => Button::Left,
+            MouseButton::Right => Button::Right,
+            MouseButton::Middle => Button::Middle,
+        };
+        let mut e = enigo()?;
+        let r = match kind {
+            ClickKind::Click => e.button(b, Direction::Click),
+            ClickKind::Double => e.button(b, Direction::Click).and_then(|_| e.button(b, Direction::Click)),
+            ClickKind::Down => e.button(b, Direction::Press),
+            ClickKind::Up => e.button(b, Direction::Release),
+        };
+        r.map_err(|e| e.to_string())
+    }
+
+    pub fn scroll(amount: i32, horizontal: bool) -> Result<(), String> {
+        let axis = if horizontal { Axis::Horizontal } else { Axis::Vertical };
+        enigo()?.scroll(amount, axis).map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn parses_key_names() {
+            for k in ["ctrl", "Shift", "alt", "win", "esc", "f5", "f12", "d", "1", "pageup"] {
+                assert!(super::parse_key(k).is_ok(), "{}", k);
+            }
+            assert!(super::parse_key("f13").is_err());
+            assert!(super::parse_key("nope").is_err());
+        }
+    }
+}
+
+mod platform {
+    use super::*;
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
+
+    fn system() -> System {
+        let mut sys = System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing()));
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys
+    }
+
+    pub fn running_processes() -> Vec<String> {
+        system().processes().values().map(|p| p.name().to_string_lossy().to_string()).collect()
+    }
+
+    fn pids_of(process: &str) -> Vec<u32> {
+        system().processes().iter()
+            .filter(|(_, p)| process_matches(&p.name().to_string_lossy(), process))
+            .map(|(pid, _)| pid.as_u32())
+            .collect()
+    }
+
+    pub fn open(target: &str, args: &[String]) -> std::io::Result<()> {
+        #[cfg(windows)]
+        {
+            // `start` resolves programs from PATH/App Paths, files, folders and URLs
+            Command::new("cmd").args(["/C", "start", ""]).arg(target).args(args).spawn()?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Command::new("open").arg(target).args(args).spawn()?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            if args.is_empty() && (target.contains("://") || Path::new(target).exists()) {
+                Command::new("xdg-open").arg(target).spawn()?;
+            } else {
+                Command::new(target).args(args).spawn()?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn close(process: &str) -> Result<(), String> {
+        let pids = pids_of(process);
+        if pids.is_empty() {
+            return Ok(()); // nothing to close
+        }
+        let sys = system();
+        for pid in pids {
+            if let Some(p) = sys.process(sysinfo::Pid::from_u32(pid)) {
+                p.kill();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn run_bat(script: &str, wait: bool) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use std::io::Write;
+            let mut file = tempfile::Builder::new()
+                .prefix("jarvis-")
+                .suffix(".bat")
+                .tempfile()
+                .map_err(|e| e.to_string())?;
+            // UTF-8 so Cyrillic paths and text survive
+            writeln!(file, "@chcp 65001 >nul").map_err(|e| e.to_string())?;
+            file.write_all(script.replace('\n', "\r\n").as_bytes()).map_err(|e| e.to_string())?;
+            let path = file.into_temp_path();
+            let mut child = Command::new("cmd").arg("/C").arg(&*path).spawn().map_err(|e| e.to_string())?;
+            if wait {
+                child.wait().map_err(|e| e.to_string())?;
+            } else {
+                // the script must outlive this call; Windows cleans the temp folder
+                let _ = path.keep();
+            }
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let mut child = Command::new("sh").arg("-c").arg(script).spawn().map_err(|e| e.to_string())?;
+            if wait {
+                child.wait().map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+    }
+
+    pub fn say(text: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use std::io::Write;
+            use std::process::Stdio;
+            // offline Windows speech (System.Speech); text goes through stdin, never the command line
+            let script = "Add-Type -AssemblyName System.Speech; \
+                $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+                [Console]::InputEncoding = [Text.Encoding]::UTF8; \
+                $s.Speak([Console]::In.ReadToEnd())";
+            let mut child = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", script])
+                .stdin(Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            child.wait().map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            info!("say: {}", text);
+            Ok(())
+        }
+    }
+
+    pub fn notify(title: &str, text: &str) {
+        info!("notify: {} - {}", title, text);
+        #[cfg(windows)]
+        {
+            use winrt_notification::{Duration as ToastDuration, Toast};
+            if let Err(e) = Toast::new(Toast::POWERSHELL_APP_ID)
+                .title(title)
+                .text1(text)
+                .duration(ToastDuration::Short)
+                .show()
+            {
+                warn!("Failed to show notification: {}", e);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn foreground_process() -> Option<String> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+        let pid = unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            pid
+        };
+        system().process(sysinfo::Pid::from_u32(pid)).map(|p| p.name().to_string_lossy().to_string())
+    }
+
+    #[cfg(not(windows))]
+    pub fn foreground_process() -> Option<String> {
+        None
+    }
+
+    #[cfg(windows)]
+    pub fn show_window(process: &str) -> Result<(), String> {
+        use windows_sys::core::BOOL;
+        use windows_sys::Win32::Foundation::{HWND, LPARAM};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+        };
+
+        struct Search {
+            pids: Vec<u32>,
+            found: HWND,
+        }
+
+        unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> BOOL {
+            let search = &mut *(data as *mut Search);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if search.pids.contains(&pid) && IsWindowVisible(hwnd) != 0 {
+                search.found = hwnd;
+                return 0; // stop
+            }
+            1
+        }
+
+        let mut search = Search { pids: pids_of(process), found: std::ptr::null_mut() };
+        if search.pids.is_empty() {
+            return Err(format!("{} is not running", process));
+        }
+        unsafe {
+            EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
+            if search.found.is_null() {
+                return Err(format!("{} has no visible window", process));
+            }
+            ShowWindow(search.found, SW_RESTORE);
+            SetForegroundWindow(search.found);
+        }
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    pub fn show_window(process: &str) -> Result<(), String> {
+        Err(format!("show_window({}) is only supported on Windows", process))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_values() {
+        assert!(compare("Привет", &CompareOp::Eq, "привет "));
+        assert!(compare("10", &CompareOp::Gt, "9,5"));
+        assert!(!compare("abc", &CompareOp::Lt, "1"));
+        assert!(compare("hello world", &CompareOp::Contains, "WORLD"));
+        assert!(compare(" ", &CompareOp::Empty, ""));
+    }
+
+    #[test]
+    fn matches_process_names() {
+        assert!(process_matches("chrome.exe", "Chrome"));
+        assert!(process_matches("CalculatorApp.exe", "calculatorapp.exe"));
+        assert!(!process_matches("chrome.exe", ""));
+    }
+
+    fn cmd(steps_toml: &str) -> JCommand {
+        toml::from_str(&format!("id = \"t\"\ntype = \"steps\"\nphrases.ru = [\"запомни {{слово}}\"]\n{}", steps_toml)).unwrap()
+    }
+
+    #[test]
+    fn runs_variables_loops_and_conditions() {
+        let c = cmd(r#"steps = [
+            { do = "set_var", name = "t_count", value = "0" },
+            { do = "repeat", times = 3 },
+              { do = "if_var", name = "t_count", op = "eq", value = "0" },
+                { do = "set_var", name = "t_count", value = "1" },
+              { do = "else" },
+                { do = "set_var", name = "t_count", value = "{t_count}1" },
+              { do = "end" },
+            { do = "end" },
+            { do = "set_var", name = "t_word", value = "{слово}" },
+            { do = "while_var", name = "t_word", op = "not_empty" },
+              { do = "set_var", name = "t_word", value = "" },
+              { do = "break" },
+            { do = "end" },
+            { do = "set_var", name = "t_after", value = "yes" },
+        ]"#);
+        run(Path::new("."), &c, Some("запомни яблоко"), None).unwrap();
+        assert_eq!(get_var("t_count").as_deref(), Some("111"));
+        assert_eq!(get_var("t_word").as_deref(), Some(""));
+        assert_eq!(get_var("t_after").as_deref(), Some("yes"));
+    }
+
+    #[test]
+    fn break_outside_loop_stops_command() {
+        let c = cmd(r#"steps = [
+            { do = "set_var", name = "t_stop", value = "before" },
+            { do = "break" },
+            { do = "set_var", name = "t_stop", value = "after" },
+        ]"#);
+        run(Path::new("."), &c, None, None).unwrap();
+        assert_eq!(get_var("t_stop").as_deref(), Some("before"));
+    }
+
+    #[test]
+    fn unsupported_steps_report_an_error() {
+        let c = cmd(r#"steps = [{ do = "web_click", selector = "button" }]"#);
+        assert!(run(Path::new("."), &c, None, None).unwrap_err().contains("not supported"));
+    }
+}

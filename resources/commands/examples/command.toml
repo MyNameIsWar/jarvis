@@ -1,0 +1,55 @@
+# Examples of "steps" commands made with the command builder.
+
+[[commands]]
+id = "examples_notepad"
+type = "steps"
+phrases.ru = ["открой блокнот", "покажи блокнот"]
+phrases.en = ["open notepad", "show notepad"]
+sounds.ru = ["ok1", "ok2", "ok3"]
+steps = [
+    { do = "if_app_running", apps = ["notepad.exe"] },
+        { do = "show_window", process = "notepad.exe" },
+    { do = "else" },
+        { do = "open", target = "notepad" },
+    { do = "end" },
+]
+
+[[commands]]
+id = "examples_say"
+type = "steps"
+phrases.ru = ["скажи {фраза}", "произнеси {фраза}"]
+phrases.en = ["say {фраза}"]
+steps = [
+    { do = "say", text = "{фраза}" },
+]
+
+[[commands]]
+id = "examples_type"
+type = "steps"
+phrases.ru = ["напечатай {текст}", "напиши {текст}"]
+phrases.en = ["type {текст}"]
+steps = [
+    { do = "type_text", text = "{текст}" },
+]
+
+[[commands]]
+id = "examples_desktop"
+type = "steps"
+phrases.ru = ["покажи рабочий стол"]
+phrases.en = ["show desktop"]
+sounds.ru = ["ok1", "ok2"]
+steps = [
+    { do = "keys", combo = "win+d" },
+]
+
+[[commands]]
+id = "examples_coin"
+type = "steps"
+phrases.ru = ["подбрось монетку"]
+phrases.en = ["flip a coin"]
+steps = [
+    { do = "random" },
+        { do = "notify", text = "Орёл / Heads" },
+        { do = "notify", text = "Решка / Tails" },
+    { do = "end" },
+]

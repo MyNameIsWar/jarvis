@@ -45,7 +45,25 @@ phrases.en = ["open calculator", "launch calculator"]
 
 Lua commands (`type = "lua"`, `script = "script.lua"`) get the `jarvis.*` API: audio, state, HTTP, notifications, clipboard. See `resources/commands/weather` for an example.
 
-`cargo test -p jarvis-core --no-default-features --lib` checks that every bundled pack is valid.
+Builder commands (`type = "steps"`) are a list of steps with conditions, loops and variables. `{name}` in a phrase captures that part of what was said, and `{name}` in a step inserts it:
+
+```toml
+[[commands]]
+id = "open_notepad"
+type = "steps"
+phrases.ru = ["открой блокнот"]
+steps = [
+    { do = "if_app_running", apps = ["notepad.exe"] },
+        { do = "show_window", process = "notepad.exe" },
+    { do = "else" },
+        { do = "open", target = "notepad" },
+    { do = "end" },
+]
+```
+
+See `resources/commands/examples` and `crates/jarvis-core/src/commands/steps.rs` for all steps. Packs edited in the app are saved to `%APPDATA%\io.github.mynameiswar.jarvis\commands` and replace the bundled pack with the same folder name.
+
+`cargo test -p jarvis-core --no-default-features --features steps --lib` checks that every bundled pack is valid.
 
 ## Build from source
 

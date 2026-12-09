@@ -9,47 +9,158 @@ use seqdiff::ratio;
 mod structs;
 pub use structs::*;
 
-use crate::{config, i18n, APP_DIR};
+pub mod steps;
+#[cfg(feature = "steps")]
+pub mod runner;
+
+use once_cell::sync::Lazy;
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use crate::{config, i18n, APP_CONFIG_DIR, APP_DIR};
 
 #[cfg(feature = "lua")]
 use crate::lua::{self, SandboxLevel, CommandContext};
 
-pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
-    let mut commands: Vec<JCommandsList> = Vec::new();
+// ### COMMAND PACKS
+//
+// Bundled packs live in <app>/resources/commands, user packs in <config>/commands.
+// A user pack with the same folder name replaces the bundled one (that is how
+// edits to bundled packs are saved). Disabled packs are listed in
+// <config>/commands/packs.toml.
 
-    let commands_path = APP_DIR.join(config::COMMANDS_PATH);
-    let cmd_dirs = fs::read_dir(&commands_path)
-        .map_err(|e| format!("Error reading commands directory {:?}: {}", commands_path, e))?;
+const PACKS_STATE_FILE: &str = "packs.toml";
 
-    for entry in cmd_dirs.flatten() {
-        let cmd_path = entry.path();
-        let toml_file = cmd_path.join("command.toml");
-        
-        if !toml_file.exists() {
-            continue;
-        }
-        
-        let content = match fs::read_to_string(&toml_file) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Failed to read {}: {}", toml_file.display(), e);
-                continue;
-            }
-        };
+static COMMANDS: Lazy<RwLock<Arc<Vec<JCommandsList>>>> = Lazy::new(|| RwLock::new(Arc::new(Vec::new())));
 
-        let file: JCommandsList = match toml::from_str(&content) {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("Failed to parse {}: {}", toml_file.display(), e);
-                continue;
-            }
-        };
+/// Currently loaded (enabled) command packs.
+pub fn list() -> Arc<Vec<JCommandsList>> {
+    COMMANDS.read().clone()
+}
 
-        commands.push(JCommandsList {
-            path: cmd_path,
-            commands: file.commands,
-        });
+/// Replace the loaded command packs.
+pub fn set_list(commands: Vec<JCommandsList>) {
+    *COMMANDS.write() = Arc::new(commands);
+}
+
+pub fn bundled_dir() -> PathBuf {
+    APP_DIR.join(config::COMMANDS_PATH)
+}
+
+pub fn user_dir() -> Option<PathBuf> {
+    APP_CONFIG_DIR.get().map(|d| d.join("commands"))
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct PacksState {
+    #[serde(default)]
+    disabled: Vec<String>,
+}
+
+fn read_packs_state() -> PacksState {
+    user_dir()
+        .and_then(|d| fs::read_to_string(d.join(PACKS_STATE_FILE)).ok())
+        .and_then(|c| toml::from_str(&c).ok())
+        .unwrap_or_default()
+}
+
+pub fn is_pack_enabled(name: &str) -> bool {
+    !read_packs_state().disabled.iter().any(|d| d == name)
+}
+
+pub fn set_pack_enabled(name: &str, enabled: bool) -> Result<(), String> {
+    let dir = user_dir().ok_or("config directory is not initialized")?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut state = read_packs_state();
+    state.disabled.retain(|d| d != name);
+    if !enabled {
+        state.disabled.push(name.to_string());
     }
+    state.disabled.sort();
+    let content = toml::to_string(&state).map_err(|e| e.to_string())?;
+    fs::write(dir.join(PACKS_STATE_FILE), content).map_err(|e| e.to_string())
+}
+
+/// A command pack as shown in the command builder.
+#[derive(Serialize, Debug, Clone)]
+pub struct PackInfo {
+    /// folder name, also the pack id
+    pub name: String,
+    pub path: PathBuf,
+    /// shipped with the app (not created by the user)
+    pub bundled: bool,
+    /// a bundled pack that the user edited (saved in the user folder)
+    pub modified: bool,
+    pub enabled: bool,
+    pub commands: Vec<JCommand>,
+    /// set when command.toml cannot be read
+    pub error: Option<String>,
+}
+
+pub fn read_pack(dir: &Path) -> Result<JCommandsList, String> {
+    let toml_file = dir.join("command.toml");
+    let content = fs::read_to_string(&toml_file)
+        .map_err(|e| format!("Failed to read {}: {}", toml_file.display(), e))?;
+    let file: JCommandsList = toml::from_str(&content)
+        .map_err(|e| format!("Failed to parse {}: {}", toml_file.display(), e))?;
+    Ok(JCommandsList { path: dir.to_path_buf(), commands: file.commands })
+}
+
+fn pack_dirs(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut dirs: Vec<(String, PathBuf)> = fs::read_dir(root)
+        .map(|entries| entries.flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("command.toml").is_file())
+            .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), p)))
+            .collect())
+        .unwrap_or_default();
+    dirs.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    dirs
+}
+
+/// All packs, enabled or not, with user packs replacing bundled ones.
+pub fn scan_packs() -> Vec<PackInfo> {
+    let state = read_packs_state();
+    let bundled = pack_dirs(&bundled_dir());
+    let user = user_dir().map(|d| pack_dirs(&d)).unwrap_or_default();
+
+    let mut names: Vec<String> = bundled.iter().chain(user.iter()).map(|(n, _)| n.clone()).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+
+    names.into_iter().map(|name| {
+        let bundled_path = bundled.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone());
+        let user_path = user.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone());
+        let path = user_path.clone().or(bundled_path.clone()).unwrap();
+        let (commands, error) = match read_pack(&path) {
+            Ok(list) => (list.commands, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        PackInfo {
+            enabled: !state.disabled.contains(&name),
+            bundled: bundled_path.is_some(),
+            modified: bundled_path.is_some() && user_path.is_some(),
+            name,
+            path,
+            commands,
+            error,
+        }
+    }).collect()
+}
+
+/// Enabled command packs, ready for the assistant.
+pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
+    let commands: Vec<JCommandsList> = scan_packs()
+        .into_iter()
+        .filter(|p| {
+            if let Some(e) = &p.error {
+                warn!("{}", e);
+            }
+            p.enabled && p.error.is_none()
+        })
+        .map(|p| JCommandsList { path: p.path, commands: p.commands })
+        .collect();
 
     if commands.is_empty() {
         Err("No commands found".into())
@@ -57,6 +168,84 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
         info!("Loaded {} command pack(s)", commands.len());
         Ok(commands)
     }
+}
+
+/// Save a pack to the user folder (creating an override for bundled packs).
+pub fn save_pack(name: &str, commands: &[JCommand]) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+
+    // copy scripts and other files of a bundled pack on its first edit
+    let bundled = bundled_dir().join(name);
+    if !dir.exists() && bundled.is_dir() {
+        copy_dir(&bundled, &dir).map_err(|e| format!("Failed to copy {}: {}", bundled.display(), e))?;
+    }
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    for cmd in commands {
+        if cmd.cmd_type == "steps" {
+            steps::parse_blocks(&cmd.steps).map_err(|e| format!("{}: {}", cmd.id, e))?;
+        }
+    }
+
+    let list = JCommandsList { path: dir.clone(), commands: commands.to_vec() };
+    let content = toml::to_string(&list).map_err(|e| e.to_string())?;
+    fs::write(dir.join("command.toml"), content).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Delete a user pack. For an edited bundled pack this restores the original.
+pub fn delete_user_pack(name: &str) -> Result<(), String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+    if dir.is_dir() {
+        fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Rename a user pack folder (bundled packs keep their names).
+pub fn rename_user_pack(old: &str, new: &str) -> Result<(), String> {
+    validate_pack_name(old)?;
+    validate_pack_name(new)?;
+    if bundled_dir().join(old).is_dir() {
+        return Err("bundled packs cannot be renamed".into());
+    }
+    let root = user_dir().ok_or("config directory is not initialized")?;
+    if root.join(new).exists() || bundled_dir().join(new).exists() {
+        return Err(format!("pack `{}` already exists", new));
+    }
+    fs::rename(root.join(old), root.join(new)).map_err(|e| e.to_string())?;
+    if !is_pack_enabled(old) {
+        set_pack_enabled(old, true)?;
+        set_pack_enabled(new, false)?;
+    }
+    Ok(())
+}
+
+fn validate_pack_name(name: &str) -> Result<(), String> {
+    let bad = name.trim().is_empty()
+        || name == "." || name == ".."
+        || name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'));
+    if bad {
+        Err(format!("invalid pack name `{}`", name))
+    } else {
+        Ok(())
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 
@@ -259,6 +448,10 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
 
         // BRUH
         "voice" => Ok(true),
+
+        // command builder
+        #[cfg(feature = "steps")]
+        "steps" => runner::run(cmd_path, cmd_config, phrase, slots),
         
         // LUA command
         #[cfg(feature = "lua")]
@@ -405,7 +598,7 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    const KNOWN_TYPES: [&str; 6] = ["lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
+    const KNOWN_TYPES: [&str; 7] = ["steps", "lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
 
     // Every bundled command pack must parse, otherwise it is silently skipped at runtime.
     #[test]
@@ -445,6 +638,7 @@ mod tests {
                             "{}: neither {} nor its .ahk source exist", at, cmd.exe_path);
                     }
                     "cli" => assert!(!cmd.cli_cmd.is_empty(), "{}: empty cli_cmd", at),
+                    "steps" => { steps::parse_blocks(&cmd.steps).unwrap_or_else(|e| panic!("{}: {}", at, e)); }
                     _ => {}
                 }
             }
