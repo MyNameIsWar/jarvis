@@ -182,6 +182,67 @@ pub fn execute_exe(exe: &str, args: &[String]) -> std::io::Result<Child> {
     Command::new(exe).args(args).spawn()
 }
 
+// Locate an AutoHotkey v1 interpreter (bundled scripts use v1 syntax).
+// Order: AHK_PATH env var, PATH, then default install locations.
+pub fn find_ahk_interpreter() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("AHK_PATH") {
+        let p = PathBuf::from(p);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    const NAMES: [&str; 4] = ["AutoHotkeyU64.exe", "AutoHotkey.exe", "AutoHotkeyU32.exe", "AutoHotkeyA32.exe"];
+
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            for name in NAMES {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+
+    for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        let Some(base) = std::env::var_os(var) else { continue };
+        let ahk_dir = if var == "LOCALAPPDATA" {
+            PathBuf::from(base).join("Programs").join("AutoHotkey")
+        } else {
+            PathBuf::from(base).join("AutoHotkey")
+        };
+
+        // AutoHotkey v1 installer layout
+        for name in NAMES {
+            let candidate = ahk_dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+
+        // AutoHotkey v2 installer keeps v1 in a versioned subfolder, e.g. "v1.1.37.02"
+        if let Ok(entries) = fs::read_dir(&ahk_dir) {
+            let mut v1_dirs: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("v1")))
+                .collect();
+            v1_dirs.sort();
+            for dir in v1_dirs.iter().rev() {
+                for name in NAMES {
+                    let candidate = dir.join(name);
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
 pub fn execute_cli(cmd: &str, args: &[String]) -> std::io::Result<Child> {
     debug!("Spawning: cmd /C {} {:?}", cmd, args);
 
@@ -217,7 +278,28 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
                 exe_path_local.as_path()
             };
 
-            execute_exe(exe_path.to_str().unwrap(), &cmd_config.exe_args)
+            // compiled .exe is preferred; otherwise run the .ahk source via an installed AutoHotkey
+            if exe_path.exists() {
+                return execute_exe(&exe_path.to_string_lossy(), &cmd_config.exe_args)
+                    .map(|_| true)
+                    .map_err(|e| format!("AHK process spawn error: {}", e));
+            }
+
+            let script_path = exe_path.with_extension("ahk");
+            if !script_path.exists() {
+                return Err(format!("AHK command not found: neither {} nor {} exist",
+                    exe_path.display(), script_path.display()));
+            }
+
+            let interpreter = find_ahk_interpreter().ok_or_else(|| format!(
+                "Compiled {} is missing and AutoHotkey v1 is not installed (or set AHK_PATH) to run {}",
+                exe_path.display(), script_path.display()))?;
+
+            let mut args = vec![script_path.to_string_lossy().to_string()];
+            args.extend(cmd_config.exe_args.iter().cloned());
+
+            info!("Running AHK script {} via {}", script_path.display(), interpreter.display());
+            execute_exe(&interpreter.to_string_lossy(), &args)
                 .map(|_| true)
                 .map_err(|e| format!("AHK process spawn error: {}", e))
         }
@@ -315,5 +397,59 @@ fn execute_lua_command(
             error!("Lua command {} failed: {}", cmd_config.id, e);
             Err(e.to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    const KNOWN_TYPES: [&str; 6] = ["lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
+
+    // Every bundled command pack must parse, otherwise it is silently skipped at runtime.
+    #[test]
+    fn bundled_command_packs_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/commands");
+        let mut ids = HashSet::new();
+        let mut packs = 0;
+
+        for entry in fs::read_dir(&root).expect("resources/commands not found") {
+            let dir = entry.unwrap().path();
+            if !dir.is_dir() {
+                continue;
+            }
+
+            assert!(!dir.join("command.yaml").exists(),
+                "{}: command.yaml is no longer supported, use command.toml", dir.display());
+
+            let toml_file = dir.join("command.toml");
+            let content = fs::read_to_string(&toml_file)
+                .unwrap_or_else(|e| panic!("{}: {}", toml_file.display(), e));
+            let list: JCommandsList = toml::from_str(&content)
+                .unwrap_or_else(|e| panic!("{}: {}", toml_file.display(), e));
+            packs += 1;
+
+            for cmd in &list.commands {
+                let at = format!("{} [{}]", toml_file.display(), cmd.id);
+                assert!(!cmd.id.is_empty(), "{}: empty id", at);
+                assert!(ids.insert(cmd.id.clone()), "{}: duplicate id", at);
+                assert!(KNOWN_TYPES.contains(&cmd.cmd_type.as_str()), "{}: unknown type {}", at, cmd.cmd_type);
+                assert!(cmd.phrases.values().any(|p| !p.is_empty()), "{}: no phrases", at);
+
+                match cmd.cmd_type.as_str() {
+                    "lua" => assert!(dir.join(&cmd.script).is_file(), "{}: script {} missing", at, cmd.script),
+                    "ahk" => {
+                        let exe = dir.join(&cmd.exe_path);
+                        assert!(exe.is_file() || exe.with_extension("ahk").is_file(),
+                            "{}: neither {} nor its .ahk source exist", at, cmd.exe_path);
+                    }
+                    "cli" => assert!(!cmd.cli_cmd.is_empty(), "{}: empty cli_cmd", at),
+                    _ => {}
+                }
+            }
+        }
+
+        assert!(packs > 0, "no command packs found");
     }
 }

@@ -21,6 +21,7 @@
 
     let processRunning = false
     let launching = false
+    let launchError = ""
     let wasRunning = false  // track previous state
 
     isJarvisRunning.subscribe((value) => {
@@ -45,6 +46,7 @@
 
     async function runAssistant() {
         launching = true
+        launchError = ""
         try {
             await invoke("run_jarvis_app")
             setTimeout(async () => {
@@ -53,6 +55,7 @@
             }, 2500)
         } catch (err) {
             console.error("Failed to run jarvis-app:", err)
+            launchError = String(err)
             launching = false
         }
     }
@@ -83,6 +86,9 @@
             >
                 {launching ? t('btn-starting') : t('btn-start')}
             </button>
+            {#if launchError}
+                <pre class="launch-error">{launchError}</pre>
+            {/if}
         {/if}
     </div>
 
