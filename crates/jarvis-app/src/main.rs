@@ -134,6 +134,7 @@ fn main() -> Result<(), String> {
     });
     let reload_rt = Arc::clone(&rt);
     commands::runner::set_reload_handler(move || reload_commands(&reload_rt));
+    commands::browser::start();
 
     let ipc_action_rt = Arc::clone(&rt);
     ipc::set_action_handler(move |action| {

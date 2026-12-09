@@ -1,0 +1,13 @@
+{
+    "manifest_version": 3,
+    "name": "Jarvis voice assistant bridge",
+    "short_name": "Jarvis",
+    "version": "0.1.0",
+    "description": "Lets Jarvis voice commands act on the open web page: click, fill, read text, check the site.",
+    "minimum_chrome_version": "116",
+    "background": { "service_worker": "background.js" },
+    "permissions": ["tabs", "scripting", "alarms"],
+    "host_permissions": ["<all_urls>"],
+    "icons": { "128": "icon.png" },
+    "action": { "default_title": "Jarvis", "default_popup": "popup.html" }
+}

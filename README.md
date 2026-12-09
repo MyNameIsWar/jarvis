@@ -63,6 +63,17 @@ steps = [
 
 See `resources/commands/examples` and `crates/jarvis-core/src/commands/steps.rs` for all steps. Packs edited in the app are saved to `%APPDATA%\io.github.mynameiswar.jarvis\commands` and replace the bundled pack with the same folder name.
 
+Interactive steps: `wait_phrase` saves the next thing you say (no wake word needed), `aim_cursor` shows a numbered 3×3 grid and zooms in as you say digits, `hover_element` finds a button or menu item in the active window by its name (Windows UI Automation).
+
+### Browser extension
+
+Web steps (`web_click`, `web_js`, `web_get_text`, `if_site_open`, …) act on the active tab through a small extension that talks to the assistant on `ws://127.0.0.1:9713` and nowhere else. It works in Chrome, Edge, Yandex Browser and Opera:
+
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on Developer mode.
+2. Click "Load unpacked" and pick `resources\browser-extension` in the install folder (the Commands page has a "Show folder" button).
+
+`web_fetch_text` downloads a page without a browser and does not need the extension.
+
 `cargo test -p jarvis-core --no-default-features --features steps --lib` checks that every bundled pack is valid.
 
 ## Build from source

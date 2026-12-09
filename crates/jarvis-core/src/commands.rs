@@ -12,6 +12,12 @@ pub use structs::*;
 pub mod steps;
 #[cfg(feature = "steps")]
 pub mod runner;
+#[cfg(feature = "steps")]
+pub mod browser;
+#[cfg(feature = "steps")]
+mod aim;
+#[cfg(feature = "steps")]
+mod uia;
 
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -451,6 +457,12 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
 
         // command builder
         #[cfg(feature = "steps")]
+        "steps" if runner::is_interactive(cmd_config) => runner::run_detached(
+            cmd_path.to_path_buf(),
+            cmd_config.clone(),
+            phrase.map(|p| p.to_string()),
+            slots.cloned(),
+        ),
         "steps" => runner::run(cmd_path, cmd_config, phrase, slots),
         
         // LUA command

@@ -49,3 +49,16 @@ pub fn set_command_pack_enabled(name: String, enabled: bool) -> Result<(), Strin
 pub fn validate_command_steps(command: JCommand) -> Result<(), String> {
     commands::steps::parse_blocks(&command.steps).map(|_| ())
 }
+
+/// Folder of the browser extension shipped with the app (for "Load unpacked").
+#[tauri::command]
+pub fn browser_extension_dir() -> Result<String, String> {
+    let dir = commands::bundled_dir()
+        .parent()
+        .map(|p| p.join("browser-extension"))
+        .ok_or("resources folder not found")?;
+    if !dir.is_dir() {
+        return Err(format!("{} not found", dir.display()));
+    }
+    Ok(dir.display().to_string())
+}

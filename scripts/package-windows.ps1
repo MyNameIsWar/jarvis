@@ -35,7 +35,7 @@ Get-ChildItem "target\release\*.dll" -ErrorAction SilentlyContinue | Copy-Item -
 # resources (commands are copied so compiled AHK scripts don't end up in the repo)
 $StagedResources = Join-Path $Staging "resources"
 New-Item -ItemType Directory -Force -Path $StagedResources | Out-Null
-foreach ($dir in @("commands", "sound", "rustpotter", "vosk", "keywords")) {
+foreach ($dir in @("commands", "sound", "rustpotter", "vosk", "keywords", "browser-extension")) {
     Copy-Item (Join-Path "resources" $dir) -Destination $StagedResources -Recurse
 }
 

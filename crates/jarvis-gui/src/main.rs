@@ -100,6 +100,7 @@ fn main() {
             tauri_commands::rename_command_pack,
             tauri_commands::set_command_pack_enabled,
             tauri_commands::validate_command_steps,
+            tauri_commands::browser_extension_dir,
 
             // voices
             tauri_commands::list_voices,

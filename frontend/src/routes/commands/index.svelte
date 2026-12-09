@@ -10,6 +10,8 @@
     } from "@/lib/commandsApi"
     import type { Lang } from "@/lib/commandSteps"
     import { currentLanguage, ipcConnected } from "@/stores"
+    import { invoke } from "@tauri-apps/api/core"
+    import { showInExplorer } from "@/functions"
 
     $: lang = ($currentLanguage === "en" ? "en" : "ru") as Lang
     $: tr = (ru: string, en: string) => (lang === "ru" ? ru : en)
@@ -229,6 +231,16 @@
         if (editing) run(editing.pack, e.detail)
     }
 
+    // ### browser extension (needed for web steps)
+    let showExtension = false
+    async function openExtensionFolder() {
+        try {
+            showInExplorer(await invoke<string>("browser_extension_dir"))
+        } catch (e) {
+            error = String(e)
+        }
+    }
+
     // ### helpers
     function title(c: JCommand): string {
         return c.description || (c.phrases?.[lang] || [])[0] || (c.phrases?.ru || c.phrases?.en || [])[0] || c.id
@@ -385,6 +397,20 @@
                         </li>
                     {/each}
                 </ul>
+                <button class="ext-toggle" on:click={() => (showExtension = !showExtension)}>
+                    🧩 {tr("Расширение для браузера", "Browser extension")}
+                </button>
+                {#if showExtension}
+                    <div class="ext">
+                        <p>{tr("Нужно для веб-действий и условий «Если открыт сайт». Работает в Chrome, Edge, Яндекс Браузере и Opera.", "Needed for web steps and “If website is open”. Works in Chrome, Edge, Yandex Browser and Opera.")}</p>
+                        <ol>
+                            <li>{tr("Откройте страницу расширений: chrome://extensions или edge://extensions.", "Open chrome://extensions or edge://extensions.")}</li>
+                            <li>{tr("Включите «Режим разработчика».", "Turn on “Developer mode”.")}</li>
+                            <li>{tr("Нажмите «Загрузить распакованное» и выберите папку browser-extension.", "Click “Load unpacked” and pick the browser-extension folder.")}</li>
+                        </ol>
+                        <button on:click={openExtensionFolder}>{tr("Показать папку", "Show folder")}</button>
+                    </div>
+                {/if}
                 <p class="hint">
                     {tr(
                         "Встроенные пакеты можно менять: ваша копия сохранится отдельно, исходник можно вернуть кнопкой ↺.",
@@ -579,6 +605,17 @@
         &.primary { background: rgba(82, 254, 254, 0.15); border-color: rgba(82, 254, 254, 0.4); }
         &.icon { padding: 2px 6px; background: none; border-color: transparent; }
         &.icon:hover { border-color: $line; }
+    }
+
+    .ext-toggle { margin-top: 8px; text-align: left; }
+    .ext {
+        font-size: 12px;
+        margin-top: 6px;
+        padding: 8px;
+        border: 1px solid $line;
+        border-radius: 4px;
+        p { margin: 0 0 6px; opacity: 0.8; }
+        ol { margin: 0 0 8px; padding-left: 18px; opacity: 0.8; }
     }
 
     .hint, .empty, .muted { font-size: 12px; opacity: 0.55; }

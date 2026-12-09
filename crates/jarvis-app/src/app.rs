@@ -56,7 +56,23 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
         }
 
         if let Ok(text) = text_cmd_rx.try_recv() {
-            process_text_command(&text, &rt);
+            if !commands::runner::offer_phrase(&text.to_lowercase()) {
+                process_text_command(&text, &rt);
+            }
+            continue 'wake_word;
+        }
+
+        // a command (e.g. started from the GUI) waits for speech: listen without the wake word
+        if commands::runner::needs_voice() {
+            ipc::send(IpcEvent::Listening);
+            recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, false);
+            vad_state = VadState::WaitingForVoice;
+            silence_frames = 0;
+            audio_buffer.clear();
+            stt::reset_wake_recognizer();
+            stt::reset_speech_recognizer();
+            audio_processing::reset();
+            ipc::send(IpcEvent::Idle);
             continue 'wake_word;
         }
 
@@ -187,8 +203,13 @@ fn recognize_command(
                     silence_frames += 1;
                     
                     if silence_frames > silence_threshold {
-                        info!("Long silence detected, returning to wake word mode.");
-                        return;
+                        if commands::runner::needs_voice() {
+                            silence_frames = 0;
+                            start = SystemTime::now();
+                        } else {
+                            info!("Long silence detected, returning to wake word mode.");
+                            return;
+                        }
                     }
                 }
             }
@@ -203,6 +224,18 @@ fn recognize_command(
                     });
                     
                     recognized_voice = recognized_voice.to_lowercase();
+
+                    // a running command asked for the next phrase ("wait for phrase", "aim cursor")
+                    if commands::runner::offer_phrase(recognized_voice.trim()) {
+                        first_recognition = false;
+                        stt::reset_speech_recognizer();
+                        vad_state = VadState::WaitingForVoice;
+                        silence_frames = 0;
+                        start = SystemTime::now();
+                        audio_buffer.clear();
+                        ipc::send(IpcEvent::Listening);
+                        continue;
+                    }
                     
                     // check if wake word repeated (reactivate)
                     let wake_phrases = config::get_wake_phrases(&i18n::get_language());
@@ -297,8 +330,13 @@ fn recognize_command(
                     silence_frames += 1;
                     
                     if silence_frames > silence_threshold {
-                        info!("Long silence detected, returning to wake word mode.");
-                        return;
+                        if commands::runner::needs_voice() {
+                            silence_frames = 0;
+                            start = SystemTime::now();
+                        } else {
+                            info!("Long silence detected, returning to wake word mode.");
+                            return;
+                        }
                     }
                 }
             }
@@ -306,7 +344,9 @@ fn recognize_command(
         
         // timeout
         if let Ok(elapsed) = start.elapsed() {
-            if elapsed > config::CMS_WAIT_DELAY {
+            if elapsed > config::CMS_WAIT_DELAY && commands::runner::needs_voice() {
+                start = SystemTime::now();
+            } else if elapsed > config::CMS_WAIT_DELAY {
                 info!("Command timeout, returning to wake word mode.");
                 return;
             }
