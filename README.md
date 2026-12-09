@@ -1,65 +1,84 @@
-# JARVIS Voice Assistant (this readme is outdated)
+# JARVIS Voice Assistant
 
 ![We are NOT limited by the technology of our time!](poster.jpg)
 
-`Jarvis` - is a voice assistant made as an experiment using neural networks for things like **STT/TTS/Wake Word/NLU** etc.
+`Jarvis` is an offline voice assistant for **Windows**, written in Rust. Speech recognition, wake-word detection and intent recognition all run locally: no cloud, no data collection.
 
-The main project challenges we try to achieve is:
- - 100% offline *(no cloud)*
- - Open source *(full transparency)*
- - No data collection *(we respect your privacy)*
+This is a community-maintained continuation of [Priler/jarvis](https://github.com/Priler/jarvis) by Abraham Tugalov.
 
-Our backend stack is 🦀 **[Rust](https://www.rust-lang.org/)** with ❤️ **[Tauri](https://tauri.app/)**.<br>
-For the frontend we use ⚡️ **[Vite](https://vitejs.dev/)** + 🛠️ **[Svelte](https://svelte.dev/)**.
+Supported languages: **Russian** and **English**.
 
-*Other libraries, tools and packages can be found in source code.*
+## Install
 
-## Neural Networks
+Download `Jarvis_<version>_x64-setup.exe` from [Releases](../../releases) and run it. The installer contains everything: speech models, voice packs and commands.
 
-This are the neural networks we are currently using:
+Then start **Jarvis** from the Start menu and press **Start** to launch the assistant. If it cannot start (no microphone, missing model, etc.), the reason is shown under the button.
 
- - Speech-To-Text
-	 - [Vosk Speech Recognition Toolkit](https://github.com/alphacep/vosk-api) via [Vosk-rs](https://github.com/Bear-03/vosk-rs)
- - Text-To-Speech
-	 - [~~Silero TTS~~](https://github.com/snakers4/silero-models) *(currently not used)*
-	 - [~~Coqui TTS~~](https://github.com/coqui-ai/TTS) *(currently not used)*
-	 - [~~WinRT~~](https://github.com/ndarilek/tts-rs) *(currently not used)*
-	 - [~gTTS~](https://github.com/nightlyistaken/tts_rust) *(currently not used)*
-	 - [~~SAM~~](https://github.com/s-macke/SAM) *(currently not used)*
- - Wake Word
-	 - [Rustpotter](https://github.com/GiviMAD/rustpotter) *(Partially implemented, still WIP)*
-	 - [Picovoice Porcupine](https://github.com/Picovoice/porcupine) via [official SDK](https://github.com/Picovoice/porcupine#rust) *(requires API key)*
-	 - [Vosk Speech Recognition Toolkit](https://github.com/alphacep/vosk-api) via [Vosk-rs](https://github.com/Bear-03/vosk-rs) *(very slow)*
-	 - [~~Snowboy~~](https://github.com/Kitt-AI/snowboy) *(currently not used)*
- - NLU
-	 - Nothing yet.
-- Chat
-	- [~~ChatGPT~~](https://chat.openai.com/) (coming soon)
+Some commands (volume, windows, Steam) are AutoHotkey scripts. They are compiled into the installer, nothing extra is needed.
 
-## Supported Languages
+## How it works
 
-Currently, only Russian language is supported.<br>
-But soon, Ukranian and English will be added for the interface, wake-word detection and speech recognition.
+| Part | What it does | Technology |
+|---|---|---|
+| `jarvis-app` | The assistant itself, runs in the tray | Rust |
+| `jarvis-gui` | Settings and status window | Tauri 2 + Svelte |
+| `jarvis-core` | Shared logic | Rust |
+| `jarvis-cli` | Console tool for testing commands | Rust |
 
-## How to build?
+Pipeline: microphone (PvRecorder) → noise suppression and VAD → wake word (Vosk / Rustpotter) → speech-to-text ([Vosk](https://alphacephei.com/vosk/)) → intent recognition (intent-classifier, optional MiniLM embeddings via ONNX Runtime) → command (Lua, AutoHotkey or shell).
 
-Nothing special was used to build this project.<br>
-You need only Rust and NodeJS installed on your system.<br>
-Other than that, all you need is to install all the dependencies and then compile the code with `cargo tauri build` command.<br>
-Or run dev with `cargo tauri dev`.
+The GUI and the assistant talk over a local WebSocket (port 9712).
 
-<br><br>
-*Thought you might need some of the platform specific libraries for [PvRecorder](https://github.com/Picovoice/pvrecorder) and [Vosk](https://github.com/alphacep/vosk-api).*
+## Commands
 
-## Author
+Each folder in `resources/commands` is a command pack with a `command.toml`:
 
-Abraham Tugalov
+```toml
+[[commands]]
+id = "calculator_open"
+type = "cli"            # lua | ahk | cli | voice | terminate | stop_chaining
+cli_cmd = "calc"
+sounds.ru = ["ok1", "ok2"]
+phrases.ru = ["открой калькулятор", "запусти калькулятор"]
+phrases.en = ["open calculator", "launch calculator"]
+```
 
-## Python version?
-Old version of Jarvis was built with Python.<br>
-The last Python version commit can be found [here](https://github.com/Priler/jarvis/tree/943efbfbdb8aeb5889fa5e2dc7348ca4ea0b81df).
+Lua commands (`type = "lua"`, `script = "script.lua"`) get the `jarvis.*` API: audio, state, HTTP, notifications, clipboard. See `resources/commands/weather` for an example.
+
+`cargo test -p jarvis-core --no-default-features --lib` checks that every bundled pack is valid.
+
+## Build from source
+
+Requirements:
+
+- Windows 10/11 x64
+- [Rust](https://rustup.rs/) (the exact version is pinned in `rust-toolchain.toml` and installed automatically)
+- [Node.js](https://nodejs.org/) 22+
+- Visual Studio Build Tools with the "Desktop development with C++" workload
+- [Git LFS](https://git-lfs.com/) (for the ONNX models)
+
+Build the installer:
+
+```powershell
+git clone https://github.com/MyNameIsWar/jarvis
+cd jarvis
+powershell -ExecutionPolicy Bypass -File scripts\package-windows.ps1
+```
+
+The installer appears in `target\release\bundle\nsis\`.
+
+For development:
+
+```powershell
+cd frontend; npm ci; npm run build; cd ..
+cargo build                      # all crates
+python post_build.py --sync      # copy resources and DLLs next to the binaries
+target\debug\jarvis-app.exe      # assistant
+target\debug\jarvis-gui.exe      # GUI
+```
+
+Every push and pull request is built on Windows by GitHub Actions. Pushing a `v*` tag builds the installer and creates a draft release.
 
 ## License
 
-[Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/)<br>
-See LICENSE.txt file for more details.
+[Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/), see `LICENSE.txt`. Original author: Abraham Tugalov.
