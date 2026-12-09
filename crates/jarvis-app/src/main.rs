@@ -158,6 +158,24 @@ fn main() -> Result<(), String> {
                     error!("Failed to send text command to app: {}", e);
                 }
             }
+            IpcAction::RunCommand { pack, command } => {
+                info!("Received test run of command '{}' from pack '{}'", command.id, pack);
+                let path = commands::scan_packs()
+                    .into_iter()
+                    .find(|p| p.name == pack)
+                    .map(|p| p.path)
+                    .unwrap_or_else(|| commands::bundled_dir().join(&pack));
+                std::thread::spawn(move || {
+                    match commands::execute_command(&path, &command, None, None) {
+                        Ok(_) => ipc::send(ipc::IpcEvent::CommandExecuted { id: command.id.clone(), success: true }),
+                        Err(e) => {
+                            error!("Test run of '{}' failed: {}", command.id, e);
+                            ipc::send(ipc::IpcEvent::CommandExecuted { id: command.id.clone(), success: false });
+                            ipc::send(ipc::IpcEvent::Error { message: e });
+                        }
+                    }
+                });
+            }
             IpcAction::Ping => {
                 // handled internally by server
             }

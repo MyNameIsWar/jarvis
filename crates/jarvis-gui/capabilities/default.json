@@ -21,6 +21,10 @@
     "core:window:allow-set-focus",
     "core:window:allow-unminimize",
     "core:window:allow-minimize",
-    "core:window:allow-close"
+    "core:window:allow-close",
+    "core:window:allow-set-size",
+    "core:window:allow-set-min-size",
+    "core:window:allow-set-resizable",
+    "core:window:allow-center"
   ]
 }

@@ -1,22 +1,51 @@
-use jarvis_core::commands::{self, JCommand, JCommandsList};
-use once_cell::sync::Lazy;
-
-static COMMANDS: Lazy<Vec<JCommandsList>> = Lazy::new(|| {
-    commands::parse_commands().unwrap_or_default()
-});
+use jarvis_core::commands::{self, JCommand, PackInfo};
 
 #[tauri::command]
 pub fn get_commands_count() -> usize {
-    COMMANDS
-        .iter()
-        .map(|list| list.commands.len())
-        .sum()
+    commands::parse_commands()
+        .map(|packs| packs.iter().map(|p| p.commands.len()).sum())
+        .unwrap_or(0)
 }
 
 #[tauri::command]
 pub fn get_commands_list() -> Vec<JCommand> {
-    COMMANDS
-        .iter()
-        .flat_map(|list| list.commands.clone())
-        .collect()
+    commands::parse_commands()
+        .map(|packs| packs.into_iter().flat_map(|p| p.commands).collect())
+        .unwrap_or_default()
+}
+
+// ### COMMAND BUILDER
+
+/// All packs, including disabled ones and packs that failed to parse.
+#[tauri::command]
+pub fn list_command_packs() -> Vec<PackInfo> {
+    commands::scan_packs()
+}
+
+/// Write a pack to the user commands folder. Validates step blocks.
+#[tauri::command]
+pub fn save_command_pack(name: String, commands: Vec<JCommand>) -> Result<(), String> {
+    commands::save_pack(&name, &commands).map(|_| ())
+}
+
+/// Delete a user pack, or restore an edited bundled pack to its original.
+#[tauri::command]
+pub fn delete_command_pack(name: String) -> Result<(), String> {
+    commands::delete_user_pack(&name)
+}
+
+#[tauri::command]
+pub fn rename_command_pack(old_name: String, new_name: String) -> Result<(), String> {
+    commands::rename_user_pack(&old_name, &new_name)
+}
+
+#[tauri::command]
+pub fn set_command_pack_enabled(name: String, enabled: bool) -> Result<(), String> {
+    commands::set_pack_enabled(&name, enabled)
+}
+
+/// Check a step list without saving (for live validation in the editor).
+#[tauri::command]
+pub fn validate_command_steps(command: JCommand) -> Result<(), String> {
+    commands::steps::parse_blocks(&command.steps).map(|_| ())
 }

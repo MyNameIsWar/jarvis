@@ -53,4 +53,7 @@ pub enum IpcAction {
 
     // Execute text command
     TextCommand { text: String },
+
+    // Run a command from the command builder without saving it ("run in 2 seconds")
+    RunCommand { pack: String, command: crate::commands::JCommand },
 }
