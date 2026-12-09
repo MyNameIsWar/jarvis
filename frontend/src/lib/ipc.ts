@@ -11,6 +11,7 @@ export const ipcConnected = writable(false)
 export const lastRecognizedText = writable("")
 export const lastExecutedCommand = writable("")
 export const lastError = writable("")
+export const lastAiAnswer = writable<{ question: string; text: string } | null>(null)
 
 // ### CONNECTION ###
 
@@ -111,6 +112,10 @@ function handleEvent(data: any) {
 
         case "idle":
             jarvisState.set("idle")
+            break
+
+        case "ai_answer":
+            lastAiAnswer.set({ question: data.question || "", text: data.text || "" })
             break
 
         case "error":

@@ -166,6 +166,10 @@ pub const EMBEDDING_MIN_CONFIDENCE: f64 = 0.70;
 pub const DEFAULT_NOISE_SUPPRESSION: NoiseSuppressionBackend = NoiseSuppressionBackend::None;
 pub const DEFAULT_GAIN_NORMALIZER: bool = false;
 
+// AI answers (OpenAI-compatible chat completions)
+pub const DEFAULT_AI_MODEL: &str = "gpt-5.4-mini";
+pub const DEFAULT_AI_BASE_URL: &str = "https://api.openai.com/v1";
+
 // VAD settings
 pub const VAD_ENERGY_THRESHOLD: f32 = 100.0;  // RMS threshold for energy-based VAD
 pub const VAD_NNNOISELESS_THRESHOLD: f32 = 0.8;  // probability threshold for nnnoiseless

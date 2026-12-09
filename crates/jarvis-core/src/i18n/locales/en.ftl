@@ -106,7 +106,15 @@ settings-models-hint = Place Vosk models in resources/vosk folder
 
 # settings - openai
 settings-openai-key = OpenAI Key
-settings-openai-not-supported = ChatGPT is not currently supported. It will be added in future updates.
+settings-openai-desc = Used for ChatGPT answers and the “Ask AI” step. The key stays on this computer. Get a key at
+settings-ai-fallback = Answer with AI
+settings-ai-fallback-desc = When a phrase matches no command, Jarvis asks the AI and reads the answer aloud.
+settings-ai-model = Model
+settings-ai-model-desc = Empty means gpt-5.4-mini. For another server use its model name, e.g. llama3.1.
+settings-ai-base-url = Server URL
+settings-ai-base-url-desc = Empty means OpenAI. Any compatible server works: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Local servers need no key.
+settings-ai-prompt = Instructions for the AI
+settings-ai-prompt-desc = Empty means the built-in one: short plain answers that are easy to listen to.
 
 # ### COMMANDS PAGE
 commands-title = Commands

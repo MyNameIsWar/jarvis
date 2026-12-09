@@ -14,7 +14,8 @@
         enableIpc,
         disableIpc,
         translate,
-        translations
+        translations,
+        lastAiAnswer
     } from "@/stores"
 
     $: t = (key: string) => translate($translations, key)
@@ -89,6 +90,11 @@
             {#if launchError}
                 <pre class="launch-error">{launchError}</pre>
             {/if}
+        {:else if $lastAiAnswer}
+            <div class="ai-answer" title={$lastAiAnswer.question}>
+                <small>{$lastAiAnswer.question}</small>
+                <p>{$lastAiAnswer.text}</p>
+            </div>
         {/if}
     </div>
 

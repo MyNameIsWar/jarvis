@@ -435,6 +435,9 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
                 ipc::send(IpcEvent::Error { message: msg.to_string() });
             }
         }
+    } else if jarvis_core::ai::fallback_enabled() {
+        info!("No command found, asking AI: {}", text);
+        ask_ai(text.to_string());
     } else {
         info!("No command found for: {}", text);
         voices::play_not_found();
@@ -447,6 +450,25 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
     false // no chain on error or not found
 }
 
+
+/// Answer an unknown phrase with AI and read the answer aloud (in the background,
+/// so the microphone loop keeps running).
+fn ask_ai(question: String) {
+    std::thread::spawn(move || match jarvis_core::ai::chat(&question) {
+        Ok(answer) => {
+            info!("AI answer: {}", answer);
+            ipc::send(IpcEvent::AiAnswer { question: question.clone(), text: answer.clone() });
+            if let Err(e) = commands::runner::speak(&jarvis_core::ai::for_speech(&answer)) {
+                error!("Cannot speak the AI answer: {}", e);
+            }
+        }
+        Err(e) => {
+            error!("{}", e);
+            voices::play_error();
+            ipc::send(IpcEvent::Error { message: e });
+        }
+    });
+}
 
 pub fn close(code: i32) {
     info!("Closing application.");

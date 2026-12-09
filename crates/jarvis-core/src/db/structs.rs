@@ -33,6 +33,9 @@ pub struct Settings {
     pub language: String,
 
     pub api_keys: ApiKeys,
+
+    #[serde(default)]
+    pub ai: AiSettings,
 }
 
 fn default_intent_backend() -> String { config::DEFAULT_INTENT_BACKEND.to_string() }
@@ -60,6 +63,10 @@ impl Settings {
             "language"                  => Some(self.language.clone()),
             "api_key__picovoice"        => Some(self.api_keys.picovoice.clone()),
             "api_key__openai"           => Some(self.api_keys.openai.clone()),
+            "ai_model"                  => Some(self.ai.model.clone()),
+            "ai_base_url"               => Some(self.ai.base_url.clone()),
+            "ai_fallback"               => Some(self.ai.fallback.to_string()),
+            "ai_system_prompt"          => Some(self.ai.system_prompt.clone()),
             _ => None,
         }
     }
@@ -118,7 +125,23 @@ impl Settings {
                 self.api_keys.picovoice = val.to_string();
             }
             "api_key__openai" => {
-                self.api_keys.openai = val.to_string();
+                self.api_keys.openai = val.trim().to_string();
+            }
+            "ai_model" => {
+                self.ai.model = val.trim().to_string();
+            }
+            "ai_base_url" => {
+                self.ai.base_url = val.trim().trim_end_matches('/').to_string();
+            }
+            "ai_fallback" => {
+                self.ai.fallback = match val.to_lowercase().as_str() {
+                    "true"  => true,
+                    "false" => false,
+                    _ => return Err(format!("expected 'true' or 'false', got: '{}'", val)),
+                };
+            }
+            "ai_system_prompt" => {
+                self.ai.system_prompt = val.to_string();
             }
             _ => return Err(format!("unknown setting: '{}'", key)),
         }
@@ -142,6 +165,10 @@ impl Settings {
             "language",
             "api_key__picovoice",
             "api_key__openai",
+            "ai_model",
+            "ai_base_url",
+            "ai_fallback",
+            "ai_system_prompt",
         ]
     }
 }
@@ -173,6 +200,8 @@ impl Default for Settings {
                 picovoice: String::from(""),
                 openai: String::from(""),
             },
+
+            ai: AiSettings::default(),
         }
     }
 }
@@ -181,4 +210,28 @@ impl Default for Settings {
 pub struct ApiKeys {
     pub picovoice: String,
     pub openai: String,
+}
+
+/// ChatGPT or any OpenAI-compatible server (LM Studio, Ollama, OpenRouter, ...).
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(default)]
+pub struct AiSettings {
+    /// answer with AI when no command matches
+    pub fallback: bool,
+    pub model: String,
+    /// empty = https://api.openai.com/v1
+    pub base_url: String,
+    /// empty = built-in prompt
+    pub system_prompt: String,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        AiSettings {
+            fallback: true,
+            model: String::from(config::DEFAULT_AI_MODEL),
+            base_url: String::new(),
+            system_prompt: String::new(),
+        }
+    }
 }

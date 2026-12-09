@@ -263,6 +263,20 @@ export const STEPS: StepDef[] = [
         defaults: { pack: "" },
     },
     {
+        do: "ask_ai", group: "utilities", icon: "✦",
+        label: { ru: "Спросить ИИ", en: "Ask AI" },
+        help: hint({
+            ru: "Отправляет вопрос в ChatGPT (или другой сервис из настроек) и сохраняет ответ в переменную. В вопрос можно вставлять переменные, например: «Переведи на английский: {текст}». Нужен ключ OpenAI в настройках.",
+            en: "Sends the question to ChatGPT (or the server from Settings) and saves the answer. Variables work inside, e.g. “Translate to Russian: {text}”. Needs an OpenAI key in Settings.",
+        }),
+        fields: [
+            { key: "prompt", type: "textarea", label: { ru: "Вопрос", en: "Question" }, placeholder: "{фраза}" },
+            f.saveTo,
+            { key: "say", type: "bool", label: { ru: "Сразу зачитать", en: "Read aloud" } },
+        ],
+        defaults: { prompt: "", save_to: "ответ", say: true },
+    },
+    {
         do: "notify", group: "utilities", icon: "🔔",
         label: { ru: "Уведомить", en: "Notify" },
         help: hint({ ru: "Показывает уведомление Windows.", en: "Shows a Windows notification." }),

@@ -168,6 +168,15 @@ pub enum Step {
         text: String,
     },
     Comment { text: String },
+    /// Ask ChatGPT (or another OpenAI-compatible server) and save the answer
+    AskAi {
+        prompt: String,
+        #[serde(default = "default_answer_var")]
+        save_to: String,
+        /// read the answer aloud right away
+        #[serde(default, skip_serializing_if = "is_false")]
+        say: bool,
+    },
 
     // ### INPUT
     /// Key combination like "ctrl+shift+esc" or "win+d"
@@ -225,6 +234,7 @@ pub enum Step {
 
 fn default_phrase_var() -> String { "фраза".to_string() }
 fn default_text_var() -> String { "текст".to_string() }
+fn default_answer_var() -> String { "ответ".to_string() }
 fn default_wait_phrase_timeout() -> u64 { 10_000 }
 
 impl Step {
