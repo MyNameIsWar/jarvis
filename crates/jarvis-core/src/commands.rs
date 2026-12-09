@@ -463,6 +463,7 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
             phrase.map(|p| p.to_string()),
             slots.cloned(),
         ),
+        #[cfg(feature = "steps")]
         "steps" => runner::run(cmd_path, cmd_config, phrase, slots),
         
         // LUA command
