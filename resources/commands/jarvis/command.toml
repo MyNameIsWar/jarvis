@@ -12,6 +12,11 @@ phrases.ru = [
     "перезагрузи себя",
     "выполни перезагрузку",
 ]
+phrases.en = [
+    "restart yourself",
+    "reboot yourself",
+    "reboot",
+]
 
 [[commands]]
 id = "jarvis_insult"

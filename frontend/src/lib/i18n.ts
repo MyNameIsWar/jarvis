@@ -50,6 +50,6 @@ export async function getSupportedLanguages(): Promise<string[]> {
     try {
         return await invoke<string[]>("get_supported_languages")
     } catch {
-        return ["ru", "en", "ua"]
+        return ["ru", "en"]
     }
 }

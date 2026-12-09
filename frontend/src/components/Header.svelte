@@ -13,7 +13,6 @@
     const languages = [
         { code: "ru", label: "RU", flag: "🇷🇺", name: "Русский" },
         { code: "en", label: "EN", flag: "🇬🇧", name: "English" },
-        { code: "ua", label: "UA", flag: "🇺🇦", name: "Українська" },
     ]
 
     onMount(async () => {

@@ -213,7 +213,6 @@ pub const CMS_WAIT_DELAY: std::time::Duration = std::time::Duration::from_secs(1
 pub fn get_wake_phrases(lang: &str) -> &'static [&'static str] {
     match lang {
         "ru" => &["джарвис", "джервис", "гарвис", "джарви", "гарви"],
-        "ua" => &["джарвіс", "джервіс"],
         "en" => &["jarvis", "jervis"],
         _ => &["jarvis"],
     }
@@ -226,11 +225,6 @@ pub fn get_phrases_to_remove(lang: &str) -> &'static [&'static str] {
             "сэр", "слушаю сэр", "всегда к услугам",
             "произнеси", "ответь", "покажи", "скажи", "давай",
             "да сэр", "к вашим услугам сэр", "загружаю сэр",
-        ],
-        "ua" => &[
-            "джарвіс", "джервіс", "сер", "слухаю сер", "завжди до послуг",
-            "скажи", "покажи", "відповідай", "давай",
-            "так сер", "до ваших послуг сер",
         ],
         "en" => &[
             "jarvis", "jervis", "sir", "yes sir", "at your service",
@@ -245,10 +239,6 @@ pub fn get_wake_grammar(lang: &str) -> &'static [&'static str] {
         "ru" => &[
             "джарвис", "[unk]", "джон", "джони", "джей",
             "джонстон", "привет", "давай",
-        ],
-        "ua" => &[
-            "джарвіс", "[unk]", "джон", "джоні", "джей",
-            "привіт", "давай",
         ],
         "en" => &[
             "jarvis", "[unk]", "john", "johnny", "jay",

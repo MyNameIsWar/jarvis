@@ -32,7 +32,7 @@
 <footer id="footer">
     <p>© {currentYear}. {t('footer-author')}: <b>{authorName}</b></p>
     <p class="links">
-        {#if $currentLanguage === "ru" || $currentLanguage === "ua"}
+        {#if $currentLanguage === "ru"}
         <a href={tgLink} target="_blank" class="telegram-link">
             <img src="/media/icons/telegram.webp" alt="Telegram" width="18px" />
             &nbsp;<span>{t('footer-telegram')}</span>
@@ -51,7 +51,7 @@
             <span>Boosty</span>
         </a>.
         {/if}
-        {#if $currentLanguage === "ua" || $currentLanguage === "en"}
+        {#if $currentLanguage === "en"}
         {t('footer-support')} <a href={patreonLink} target="_blank" class="telegram-link">
             <img src="/media/icons/patreon.png" alt="Patreon" width="18px" />
             <span>Patreon</span>

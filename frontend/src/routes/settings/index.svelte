@@ -166,7 +166,6 @@
             const languageNames: Record<string, string> = {
                 us: 'English',
                 ru: 'Русский',
-                uk: 'Українська',
                 de: 'German',
                 fr: 'French',
                 es: 'Spanish',

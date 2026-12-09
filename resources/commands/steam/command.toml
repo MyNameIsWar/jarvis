@@ -13,6 +13,12 @@ phrases.ru = [
     "запусти стим",
     "открой стим",
 ]
+phrases.en = [
+    "open steam",
+    "launch steam",
+    "game mode",
+    "i want to play",
+]
 
 [[commands]]
 id = "steam_close"
@@ -36,4 +42,10 @@ phrases.ru = [
     "отключи стим",
     "выйди из стима",
     "закрой стим",
+]
+phrases.en = [
+    "close steam",
+    "exit steam",
+    "work mode",
+    "exit game mode",
 ]

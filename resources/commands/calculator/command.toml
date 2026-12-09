@@ -14,6 +14,12 @@ phrases.ru = [
     "запусти калькулятор",
     "калькулятор",
 ]
+phrases.en = [
+    "open calculator",
+    "launch calculator",
+    "start calculator",
+    "calculator",
+]
 
 [[commands]]
 id = "calculator_close"
@@ -34,4 +40,8 @@ phrases.ru = [
     "отключи калькулятор",
     "выключи калькулятор",
     "убери калькулятор",
+]
+phrases.en = [
+    "close calculator",
+    "exit calculator",
 ]

@@ -16,3 +16,9 @@ phrases.ru = [
     "пора спать",
     "бай бай",
 ]
+phrases.en = [
+    "shut down",
+    "turn yourself off",
+    "go to sleep jarvis",
+    "goodbye",
+]
