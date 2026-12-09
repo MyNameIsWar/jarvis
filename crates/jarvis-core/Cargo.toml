@@ -55,10 +55,11 @@ winrt-notification = { workspace = true, optional = true }
 [features]
 default = ["jarvis_app"]
 jarvis_app = [
+    "intent",
     "vosk", "intent-classifier", "fastembed", "tokio", "nnnoiseless", "tokio-tungstenite", "futures-util",
     "lua",
     "ort", "ndarray", "tokenizers", "regex",]
 
-intent = ["intent-classifier", "tokio"]
+intent = ["intent-classifier", "tokio", "fastembed"]
 lua = ["mlua", "reqwest", "winrt-notification"]
 lua_only = ["lua", "tokio"]
