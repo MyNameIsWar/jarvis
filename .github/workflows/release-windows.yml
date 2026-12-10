@@ -2,16 +2,18 @@ name: Release (Windows installer)
 
 on:
   push:
+    branches: [master]
     tags: ["v*"]
   pull_request:
-    paths:
-      - "scripts/package-windows.ps1"
-      - ".github/workflows/release-windows.yml"
-      - "crates/jarvis-gui/tauri.conf.json"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# a new push to the same branch/PR cancels the build that is still running
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
@@ -27,16 +29,31 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.97.0
 
+      # one cache for all branches: PRs restore what master (or an earlier run of the PR) built
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+
+      - name: Build patch (executables + command packs)
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Phase patch
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-patch
+          path: target/patch/Jarvis-patch.zip
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Build installer
         shell: pwsh
-        run: ./scripts/package-windows.ps1
+        run: ./scripts/package-windows.ps1 -Phase installer
 
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-windows-installer
           path: target/release/bundle/nsis/*-setup.exe
+          compression-level: 0
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -46,4 +63,4 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          gh release create "${{ github.ref_name }}" $installer.FullName --title "Jarvis ${{ github.ref_name }}" --generate-notes --draft
+          gh release create "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --title "Jarvis ${{ github.ref_name }}" --generate-notes --draft

@@ -12,9 +12,14 @@ Supported languages: **Russian** and **English**.
 
 Download `Jarvis_<version>_x64-setup.exe` from [Releases](../../releases) and run it. The installer contains everything: speech models, voice packs and commands.
 
-Then start **Jarvis** from the Start menu and press **Start** to launch the assistant. If it cannot start (no microphone, missing model, etc.), the reason is shown under the button.
+Then start **Jarvis** from the Start menu: the assistant starts by itself. If it cannot start (no microphone, missing model, etc.), the reason is shown on the main page.
 
 Some commands (volume, windows, Steam) are AutoHotkey scripts. They are compiled into the installer, nothing extra is needed.
+
+
+### Quick updates
+
+Every CI run also publishes `jarvis-patch` (about 25 MB instead of ~190 MB): both executables, the built-in command packs and the browser extension. Unzip it and run `update.cmd`; it closes Jarvis, copies the files over the installed version and starts it again. Your own commands in `%APPDATA%` are not touched. Models, sounds and DLLs only change with the full installer.
 
 ## How it works
 
