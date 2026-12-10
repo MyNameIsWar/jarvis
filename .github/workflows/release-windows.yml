@@ -79,4 +79,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          gh release create "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --title "Jarvis ${{ github.ref_name }}" --generate-notes
+          # the release may already exist when it was made on the GitHub site: then only attach the files
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --title "Jarvis ${{ github.ref_name }}" --generate-notes
+          }
+          exit 0
