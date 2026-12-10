@@ -98,6 +98,11 @@ pub fn run_detached(
     Ok(true)
 }
 
+/// Read text aloud with the Windows voice (blocks until done).
+pub fn speak(text: &str) -> Result<(), String> {
+    crate::audio::while_speaking(|| platform::say(text))
+}
+
 pub fn get_var(name: &str) -> Option<String> {
     VARIABLES.lock().get(name).cloned()
 }
@@ -248,7 +253,8 @@ fn check(cond: &Step, ctx: &Ctx) -> Result<bool, String> {
             }))
         }
         Step::IfVar { name, op, value } | Step::WhileVar { name, op, value } => {
-            let left = ctx.lookup(name).unwrap_or_default();
+            // accept both "имя" and "{имя}"
+            let left = ctx.lookup(name.trim().trim_start_matches('{').trim_end_matches('}').trim()).unwrap_or_default();
             Ok(compare(&left, op, &ctx.fill(value)))
         }
         Step::IfSiteOpen { sites } => {
@@ -275,13 +281,15 @@ fn process_matches(process: &str, wanted: &str) -> bool {
 }
 
 fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
+    info!("  step `{}`", steps::step_name(step));
     debug!("step: {:?}", step);
     match step {
         Step::Break => return Ok(Flow::Break),
         Step::Comment { .. } => {}
 
         Step::Open { target, args } => {
-            let target = resolve_local(ctx.cmd_path, &ctx.fill(target));
+            let target = ctx.fill(target);
+            let target = if looks_like_site(&target) { as_url(&target) } else { resolve_local(ctx.cmd_path, &target) };
             let args: Vec<String> = args.iter().map(|a| ctx.fill(a)).collect();
             platform::open(&target, &args).map_err(|e| format!("open {}: {}", target, e))?;
         }
@@ -308,7 +316,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
 
         Step::Bat { script, wait } => platform::run_bat(&ctx.fill(script), *wait)?,
-        Step::Say { text } => platform::say(&ctx.fill(text))?,
+        Step::Say { text } => speak(&ctx.fill(text))?,
         Step::Play { sound } => {
             let sound = ctx.fill(sound);
             let as_path = resolve_local(ctx.cmd_path, &sound);
@@ -355,7 +363,16 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             platform::notify(&title, &ctx.fill(text));
         }
 
-        Step::Keys { combo } => input::keys(&ctx.fill(combo))?,
+        Step::AskAi { prompt, save_to, say } => {
+            let answer = crate::ai::ask(&ctx.fill(prompt))?;
+            ctx.locals.remove(save_to);
+            set_var(save_to, &answer);
+            if *say {
+                speak(&crate::ai::for_speech(&answer))?;
+            }
+        }
+
+        Step::Keys { combo, mode } => input::keys(&ctx.fill(combo), mode)?,
         Step::MoveCursor { x, y, relative } => input::move_cursor(*x, *y, *relative)?,
         Step::Mouse { button, kind } => input::mouse(button, kind)?,
         Step::Scroll { amount, horizontal } => input::scroll(*amount, *horizontal)?,
@@ -370,13 +387,13 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         Step::HoverElement { name } => super::uia::hover(&ctx.fill(name))?,
 
         Step::WebOpen { url } => {
-            let url = ctx.fill(url);
+            let url = as_url(&ctx.fill(url));
             if browser::request("open", json!({ "url": url })).is_err() {
                 platform::open(&url, &[]).map_err(|e| format!("open {}: {}", url, e))?;
             }
         }
         Step::WebPopup { url } => {
-            let url = ctx.fill(url);
+            let url = as_url(&ctx.fill(url));
             if browser::request("popup", json!({ "url": url })).is_err() {
                 platform::open_popup(&url)?;
             }
@@ -397,7 +414,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             set_var(save_to, &value_text(&out));
         }
         Step::WebFetchText { url, selector, save_to, max_chars } => {
-            let text = browser::fetch_text(&ctx.fill(url), &ctx.fill(selector), *max_chars)?;
+            let text = browser::fetch_text(&as_url(&ctx.fill(url)), &ctx.fill(selector), *max_chars)?;
             ctx.locals.remove(save_to);
             set_var(save_to, &text);
         }
@@ -410,6 +427,31 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
     }
     Ok(Flow::Next)
+}
+
+/// "youtube.com" or "www.site.ru/page": a web address typed without https://
+fn looks_like_site(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) || t.contains('\\') || t.contains(':') {
+        return false;
+    }
+    let host = t.split('/').next().unwrap_or("");
+    let Some((name, tld)) = host.rsplit_once('.') else { return false };
+    const FILE_TYPES: [&str; 12] = ["exe", "bat", "cmd", "lnk", "msi", "txt", "ahk", "ps1", "lua", "png", "jpg", "mp3"];
+    !name.is_empty()
+        && (2..=6).contains(&tld.len())
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        && !FILE_TYPES.contains(&tld.to_ascii_lowercase().as_str())
+}
+
+/// Add https:// to addresses typed without a scheme.
+fn as_url(text: &str) -> String {
+    let t = text.trim();
+    if t.contains("://") || t.starts_with("mailto:") || !looks_like_site(t) {
+        t.to_string()
+    } else {
+        format!("https://{}", t)
+    }
 }
 
 fn value_text(v: &serde_json::Value) -> String {
@@ -473,23 +515,89 @@ pub(crate) mod input {
                     _ => return Err(format!("unknown key `{}`", name)),
                 }
             }
-            s if s.chars().count() == 1 => Key::Unicode(s.chars().next().unwrap()),
+            "insert" | "ins" => Key::Other(0x2D),
+            "capslock" => Key::CapsLock,
+            "menu" | "apps" | "contextmenu" => Key::Other(0x5D),
+            "pause" => Key::Other(0x13),
+            "scrolllock" => Key::Other(0x91),
+            "numlock" => Key::Other(0x90),
+            "stop" | "mediastop" => Key::Other(0xB2),
+            n if n.starts_with("num") && n.len() == 4 && n.as_bytes()[3].is_ascii_digit() => {
+                Key::Other(0x60 + (n.as_bytes()[3] - b'0') as u32)
+            }
+            "num*" | "multiply" => Key::Other(0x6A),
+            "num+" | "add" => Key::Other(0x6B),
+            "num-" | "subtract" => Key::Other(0x6D),
+            "num." | "decimal" => Key::Other(0x6E),
+            "num/" | "divide" => Key::Other(0x6F),
+            "plus" => Key::Other(0xBB),
+            "comma" => Key::Other(0xBC),
+            s if s.chars().count() == 1 => {
+                let c = s.chars().next().unwrap();
+                match virtual_key(c) {
+                    Some(vk) => Key::Other(vk),
+                    None => Key::Unicode(c),
+                }
+            }
             _ => return Err(format!("unknown key `{}`", name)),
         };
         Ok(key)
     }
 
-    pub fn keys(combo: &str) -> Result<(), String> {
-        let keys: Vec<Key> = combo.split('+').map(parse_key).collect::<Result<_, _>>()?;
-        if keys.is_empty() {
-            return Err("empty key combination".into());
+    /// Windows virtual-key code for a key on the main block, so that shortcuts like
+    /// ctrl+w work in any keyboard layout (typing the letter as text does not trigger shortcuts).
+    /// Russian letters map to the same physical keys as on a ЙЦУКЕН keyboard.
+    fn virtual_key(c: char) -> Option<u32> {
+        if !cfg!(windows) {
+            return None;
         }
+        const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+        const EN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+        let c = match RU.chars().position(|r| r == c) {
+            Some(i) => EN.chars().nth(i)?,
+            None => c,
+        };
+        let vk = match c {
+            'a'..='z' => c.to_ascii_uppercase() as u32,
+            '0'..='9' => c as u32,
+            ';' => 0xBA,
+            '=' => 0xBB,
+            ',' => 0xBC,
+            '-' => 0xBD,
+            '.' => 0xBE,
+            '/' => 0xBF,
+            '`' => 0xC0,
+            '[' => 0xDB,
+            '\\' => 0xDC,
+            ']' => 0xDD,
+            '\'' => 0xDE,
+            _ => return None,
+        };
+        Some(vk)
+    }
+
+    pub fn keys(combo: &str, mode: &str) -> Result<(), String> {
         let mut e = enigo()?;
-        for k in &keys {
-            e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+        let mut first = true;
+        for part in combo.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let keys: Vec<Key> = part.split('+').map(parse_key).collect::<Result<_, _>>()?;
+            if !first {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            first = false;
+            if mode != "up" {
+                for k in &keys {
+                    e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+                }
+            }
+            if mode != "down" {
+                for k in keys.iter().rev() {
+                    e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+                }
+            }
         }
-        for k in keys.iter().rev() {
-            e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+        if first {
+            return Err("empty key combination".into());
         }
         Ok(())
     }
@@ -761,6 +869,16 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_sites_without_scheme() {
+        assert_eq!(as_url("youtube.com"), "https://youtube.com");
+        assert_eq!(as_url("www.youtube.com/feed"), "https://www.youtube.com/feed");
+        assert_eq!(as_url("https://vk.com"), "https://vk.com");
+        assert_eq!(as_url("notepad"), "notepad");
+        assert_eq!(as_url("setup.exe"), "setup.exe");
+        assert_eq!(as_url(r"C:\Games\game.exe"), r"C:\Games\game.exe");
+    }
 
     #[test]
     fn compares_values() {

@@ -2,9 +2,9 @@
     import { createEventDispatcher, onDestroy, onMount } from "svelte"
     import {
         GROUPS, STEP_BY_DO, stepsOf, newStep, indentLevels, blockProblem,
-        type GroupId, type Lang, type StepDef,
-    } from "@/lib/commandSteps"
+        type GroupId, type Lang, type StepDef, keyName, modifierName, comboOf } from "@/lib/commandSteps"
     import type { JCommand } from "@/lib/commandsApi"
+    import { invoke } from "@tauri-apps/api/core"
 
     export let command: JCommand
     export let lang: Lang = "ru"
@@ -20,10 +20,98 @@
     if (!draft.phrases) draft.phrases = {}
     if (!draft.phrases.ru) draft.phrases.ru = []
     if (!draft.phrases.en) draft.phrases.en = []
-    const isSteps = !draft.type || draft.type === "steps"
+    let isSteps = !draft.type || draft.type === "steps"
     if (isSteps) {
         draft.type = "steps"
         if (!draft.steps) draft.steps = []
+    }
+
+    // ### code view: the command as TOML, and the script of lua/ahk commands
+    let codeMode = !isSteps
+    let codeTab: "script" | "toml" = "toml"
+    let tomlText = ""
+    let tomlDirty = false
+    let codeError = ""
+    let scriptText = ""
+    let scriptLoaded = ""
+    let scriptStatus = ""
+
+    $: scriptFile = draft.type === "lua"
+        ? (draft.script || "script.lua")
+        : draft.type === "ahk" && draft.exe_path
+            ? draft.exe_path.replace(/\.exe$/i, "") + ".ahk"
+            : ""
+    $: convertible = ["cli", "ahk", "voice"].includes(draft.type)
+
+    async function openCode() {
+        codeError = ""
+        try {
+            tomlText = await invoke<string>("command_to_toml", { command: normalized() })
+            tomlDirty = false
+        } catch (e) {
+            codeError = String(e)
+        }
+        if (scriptFile && packName) {
+            try {
+                scriptText = await invoke<string>("read_pack_file", { pack: packName, file: scriptFile })
+                scriptLoaded = scriptText
+            } catch (e) {
+                codeError = String(e)
+            }
+        }
+        if (scriptFile) codeTab = "script"
+        codeMode = true
+    }
+
+    async function closeCode() {
+        if (tomlDirty && !(await applyToml())) return
+        codeMode = false
+    }
+
+    async function applyToml(): Promise<boolean> {
+        try {
+            const parsed = await invoke<JCommand>("command_from_toml", { text: tomlText })
+            if (!parsed.phrases) parsed.phrases = {}
+            for (const l of LANGS) if (!parsed.phrases[l]) parsed.phrases[l] = []
+            isSteps = parsed.type === "steps"
+            if (isSteps && !parsed.steps) parsed.steps = []
+            draft = parsed
+            tomlDirty = false
+            codeError = ""
+            return true
+        } catch (e) {
+            codeError = String(e)
+            return false
+        }
+    }
+
+    async function saveScript() {
+        try {
+            await invoke("write_pack_file", { pack: packName, file: scriptFile, text: scriptText })
+            scriptLoaded = scriptText
+            scriptStatus = tr("Скрипт сохранён", "Script saved")
+            setTimeout(() => (scriptStatus = ""), 3000)
+            codeError = ""
+        } catch (e) {
+            codeError = String(e)
+        }
+    }
+
+    /** Turn a hand-written cli/ahk/voice command into builder steps with the same effect. */
+    function convertToSteps() {
+        const steps: Record<string, any>[] = []
+        if (draft.type === "cli") {
+            const line = [draft.cli_cmd, ...(draft.cli_args || [])].filter(Boolean).join(" ")
+            steps.push({ do: "bat", script: line, wait: false })
+        } else if (draft.type === "ahk") {
+            steps.push({ do: "comment", text: tr(`Скрипт AutoHotkey: ${scriptFile}`, `AutoHotkey script: ${scriptFile}`) })
+            steps.push({ do: "open", target: draft.exe_path, args: draft.exe_args || [] })
+        }
+        for (const key of ["exe_path", "exe_args", "cli_cmd", "cli_args"]) delete draft[key]
+        draft.type = "steps"
+        draft.steps = steps
+        isSteps = true
+        codeMode = false
     }
 
     let phraseLang: Lang = lang
@@ -91,9 +179,52 @@
         setField(i, key, `${cur}{${name}}`)
     }
 
+    // ### recording a key combination by pressing it
+    let recording: { step: number; key: string } | null = null
+    let recordedMods = ""
+    function startRecording(i: number, key: string) {
+        recording = recording && recording.step === i ? null : { step: i, key }
+        recordedMods = ""
+    }
+    function onRecordKeyDown(e: KeyboardEvent) {
+        if (!recording) return
+        e.preventDefault()
+        e.stopPropagation()
+        const main = keyName(e.code)
+        if (main) {
+            setField(recording.step, recording.key, comboOf(e, main))
+            recording = null
+        } else if (modifierName(e.code)) {
+            // remember modifiers in case only they are pressed (e.g. just "alt")
+            recordedMods = comboOf(e, "")
+        }
+    }
+    function onRecordKeyUp(e: KeyboardEvent) {
+        if (!recording) return
+        e.preventDefault()
+        // PrintScreen only sends keyup; a lone modifier is finished when it is released
+        if (e.code === "PrintScreen") {
+            setField(recording.step, recording.key, comboOf(e, "printscreen"))
+            recording = null
+        } else if (modifierName(e.code) && recordedMods) {
+            setField(recording.step, recording.key, recordedMods)
+            recording = null
+        }
+    }
+
     // ### drag & drop reordering
+    // (needs "dragDropEnabled": false in tauri.conf.json, otherwise WebView2 swallows the events)
     let dragFrom = -1
+    let dragOver = -1
+    function onDragStart(e: DragEvent, i: number) {
+        dragFrom = i
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move"
+            e.dataTransfer.setData("text/plain", String(i))
+        }
+    }
     function onDrop(i: number) {
+        dragOver = -1
         if (dragFrom < 0 || dragFrom === i) return
         const copy = [...steps]
         const [moved] = copy.splice(dragFrom, 1)
@@ -129,9 +260,19 @@
         return out
     }
 
-    $: canSave = Object.values(draft.phrases).some(list => list.some(p => p.trim())) && !problem
+    // a phrase typed but not yet added with Enter/＋ counts too
+    $: hasPhrases = newPhrase.trim() !== "" || Object.values(draft.phrases).some(list => list.some(p => p.trim()))
+    $: canSave = hasPhrases && !problem
+    $: saveHint = !hasPhrases
+        ? tr("Добавьте хотя бы одну фразу", "Add at least one phrase")
+        : problem
+            ? problem
+            : tr("Сохранить (Ctrl+S)", "Save (Ctrl+S)")
 
-    function save() {
+    async function save() {
+        if (newPhrase.trim()) addPhrase()
+        if (codeMode && tomlDirty && !(await applyToml())) return
+        if (codeMode && scriptFile && scriptText !== scriptLoaded) await saveScript()
         if (canSave) dispatch("save", normalized())
     }
 
@@ -201,7 +342,7 @@
     })
 </script>
 
-<svelte:window on:click={closeMenus} />
+<svelte:window on:keydown|capture={onRecordKeyDown} on:keyup|capture={onRecordKeyUp} on:click={closeMenus} />
 
 <div class="editor">
     <!-- PHRASES -->
@@ -275,10 +416,16 @@
                 </div>
             {/if}
             <div class="main-buttons">
+                <button
+                    class="icon big code-btn"
+                    class:active={codeMode}
+                    title={codeMode ? tr("Вернуться к действиям", "Back to actions") : tr("Код команды", "Command code")}
+                    on:click={() => (codeMode ? closeCode() : openCode())}
+                >{"</>"}</button>
                 <button class="icon big" title={tr("Выполнить через 2 секунды", "Run in 2 seconds")} on:click={runSoon}>
                     {runCountdown > 0 ? runCountdown : "▷|"}
                 </button>
-                <button class="icon big" title={tr("Сохранить (Ctrl+S)", "Save (Ctrl+S)")} disabled={!canSave} on:click={save}>💾</button>
+                <button class="icon big" title={saveHint} disabled={!canSave} on:click={save}>💾</button>
                 <button
                     class="icon big hold"
                     title={tr("Выйти без сохранения (удерживайте)", "Exit without saving (hold)")}
@@ -296,13 +443,55 @@
             <p class="problem">⚠ {problem}</p>
         {/if}
 
-        {#if !isSteps}
-            <p class="legacy">
-                {tr(
-                    `Эта команда типа «${draft.type}» создана вручную. В конструкторе можно менять её фразы, действие остаётся прежним.`,
-                    `This “${draft.type}” command was written by hand. You can edit its phrases here; its action stays the same.`
-                )}
-            </p>
+        {#if codeMode || !isSteps}
+            <div class="code">
+                {#if !isSteps && convertible}
+                    <div class="convert">
+                        <span>
+                            {tr(
+                                `Команда типа «${draft.type}» написана вручную. Её можно перевести в шаги конструктора: действие останется тем же.`,
+                                `This “${draft.type}” command was written by hand. It can be turned into builder steps with the same effect.`
+                            )}
+                        </span>
+                        <button on:click={convertToSteps}>{tr("Перевести в шаги", "Convert to steps")}</button>
+                    </div>
+                {:else if !isSteps}
+                    <p class="legacy">
+                        {tr(
+                            `Команда типа «${draft.type}»: её код редактируется здесь как текст.`,
+                            `A “${draft.type}” command: edit its code here as text.`
+                        )}
+                    </p>
+                {/if}
+
+                {#if !codeMode}
+                    <button on:click={openCode}>{tr("Открыть код", "Open code")}</button>
+                {:else}
+                    <div class="code-tabs">
+                        {#if scriptFile}
+                            <button class:active={codeTab === "script"} on:click={() => (codeTab = "script")}>{scriptFile}</button>
+                        {/if}
+                        <button class:active={codeTab === "toml"} on:click={() => (codeTab = "toml")}>command.toml</button>
+                        <span class="code-status">{scriptStatus}</span>
+                    </div>
+                    {#if codeTab === "script" && scriptFile}
+                        <textarea class="code-area" spellcheck="false" bind:value={scriptText}></textarea>
+                        <div class="code-actions">
+                            <button disabled={scriptText === scriptLoaded} on:click={saveScript}>{tr("Сохранить скрипт", "Save script")}</button>
+                            {#if draft.type === "ahk"}
+                                <small>{tr("Изменённый скрипт запускается встроенным AutoHotkey вместо старого .exe.", "An edited script runs with the bundled AutoHotkey instead of the old .exe.")}</small>
+                            {/if}
+                        </div>
+                    {:else}
+                        <textarea class="code-area" spellcheck="false" bind:value={tomlText} on:input={() => (tomlDirty = true)}></textarea>
+                        <div class="code-actions">
+                            <button disabled={!tomlDirty} on:click={applyToml}>{tr("Применить", "Apply")}</button>
+                            <small>{tr("Описание команды в формате TOML: фразы, тип, шаги.", "The command in TOML: phrases, type, steps.")}</small>
+                        </div>
+                    {/if}
+                    {#if codeError}<p class="problem">⚠ {codeError}</p>{/if}
+                {/if}
+            </div>
         {:else if steps.length === 0}
             <p class="empty">{tr("Добавьте первое действие кнопками выше.", "Add the first action with the buttons above.")}</p>
         {:else}
@@ -316,9 +505,12 @@
                         class:soon={def?.soon}
                         style="--level: {levels[i]}"
                         draggable="true"
-                        on:dragstart={() => (dragFrom = i)}
-                        on:dragover|preventDefault
-                        on:drop={() => onDrop(i)}
+                        class:drop-target={dragOver === i && dragFrom !== i}
+                        on:dragstart={e => onDragStart(e, i)}
+                        on:dragover|preventDefault={() => (dragOver = i)}
+                        on:dragleave={() => { if (dragOver === i) dragOver = -1 }}
+                        on:dragend={() => { dragFrom = -1; dragOver = -1 }}
+                        on:drop|preventDefault={() => onDrop(i)}
                         on:click={() => (selectedStep = i)}
                     >
                         <span class="grip" title={tr("Перетащите", "Drag")}>⋮⋮</span>
@@ -340,6 +532,19 @@
                                                 <button class="chip" on:click|stopPropagation={() => insertPlaceholder(i, fl.key, ph)}>{`{${ph}}`}</button>
                                             {/each}
                                         {/if}
+                                    {:else if fl.type === "hotkey"}
+                                        <input
+                                            class:recording={recording?.step === i && recording?.key === fl.key}
+                                            value={recording?.step === i && recording?.key === fl.key ? tr("нажмите клавиши…", "press the keys…") : step[fl.key] ?? ""}
+                                            placeholder={fl.placeholder ?? ""}
+                                            readonly={recording?.step === i}
+                                            on:input={e => setField(i, fl.key, e.currentTarget.value)}
+                                        />
+                                        <button
+                                            class="chip"
+                                            title={tr("Записать сочетание: нажмите и затем нужные клавиши. Сочетания с Win и Alt+Tab Windows перехватывает, их впишите вручную.", "Record a shortcut: click, then press the keys. Windows intercepts Win and Alt+Tab shortcuts, type those by hand.")}
+                                            on:click|stopPropagation|preventDefault={() => startRecording(i, fl.key)}
+                                        >{recording?.step === i && recording?.key === fl.key ? "■" : "⏺"}</button>
                                     {:else if fl.type === "textarea"}
                                         <textarea
                                             rows="3"
@@ -568,6 +773,29 @@
     .problem { color: #fbbf24; font-size: 0.8rem; margin: 0 0 8px; }
     .legacy, .empty { color: #999; font-size: 0.85rem; }
 
+    .code { display: flex; flex-direction: column; gap: 8px; height: calc(100% - 50px); min-height: 260px; }
+    .convert {
+        display: flex; align-items: center; gap: 10px; font-size: 0.85rem;
+        padding: 8px 10px; border: 1px solid rgba(82, 254, 254, 0.3); border-radius: 4px;
+        span { flex: 1; opacity: 0.85; }
+    }
+    .code-tabs {
+        display: flex; gap: 4px; align-items: center;
+        button { font-family: Consolas, monospace; font-size: 0.8rem; }
+        button.active { border-color: $accent; }
+        .code-status { margin-left: auto; font-size: 0.8rem; color: $accent; }
+    }
+    .code-area {
+        flex: 1; min-height: 200px; resize: none;
+        background: rgba(0, 0, 0, 0.35); color: #e6edf3;
+        border: 1px solid $line; border-radius: 4px; padding: 8px 10px;
+        font: 0.82rem/1.45 Consolas, "Cascadia Mono", monospace; tab-size: 4; white-space: pre;
+        &:focus { outline: none; border-color: $accent; }
+    }
+    .code-actions { display: flex; align-items: center; gap: 10px; small { opacity: 0.6; } }
+    .code-btn { font-family: Consolas, monospace; font-size: 0.85rem; }
+    .code-btn.active { color: $accent; }
+
     .step-list { list-style: none; margin: 0; padding: 0; }
     .step {
         display: flex;
@@ -627,5 +855,12 @@
         font-size: 0.75rem;
         color: #777;
         .id { font-family: monospace; }
+    }
+    .step.drop-target {
+        box-shadow: inset 0 2px 0 0 var(--accent, #00e5ff);
+    }
+    input.recording {
+        outline: 2px solid #e74c3c;
+        color: #e74c3c;
     }
 </style>

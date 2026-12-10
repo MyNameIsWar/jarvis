@@ -3324,7 +3324,7 @@ checksum = "92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2"
 
 [[package]]
 name = "jarvis-app"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "glib 0.21.5",
  "gtk",
@@ -3344,7 +3344,7 @@ dependencies = [
 
 [[package]]
 name = "jarvis-cli"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "env_logger",
  "jarvis-core",
@@ -3355,7 +3355,7 @@ dependencies = [
 
 [[package]]
 name = "jarvis-core"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "enigo",
@@ -3403,7 +3403,7 @@ dependencies = [
 
 [[package]]
 name = "jarvis-gui"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "jarvis-core",
  "lazy_static",
@@ -3412,6 +3412,7 @@ dependencies = [
  "parking_lot",
  "peak_alloc",
  "platform-dirs",
+ "reqwest 0.13.1",
  "serde",
  "serde_json",
  "simple-log",
@@ -3422,6 +3423,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
  "tauri-plugin-shell",
+ "toml 0.9.11+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

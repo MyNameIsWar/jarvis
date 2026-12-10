@@ -1,7 +1,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
-use jarvis_core::{audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
+use jarvis_core::{audio, audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
 use rand::seq::SliceRandom;
 
 use crate::should_stop;
@@ -46,6 +46,8 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
 
     ipc::send(IpcEvent::Idle);
 
+    let mut was_speaking = false;
+
     // ### WAKE WORD DETECTION LOOP
     'wake_word: loop {
         if should_stop() {
@@ -74,6 +76,22 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
             audio_processing::reset();
             ipc::send(IpcEvent::Idle);
             continue 'wake_word;
+        }
+
+        // ignore the microphone while Jarvis itself is talking
+        if audio::is_speaking() {
+            recorder::read_microphone(&mut frame_buffer);
+            was_speaking = true;
+            continue 'wake_word;
+        }
+        if was_speaking {
+            was_speaking = false;
+            vad_state = VadState::WaitingForVoice;
+            silence_frames = 0;
+            audio_buffer.clear();
+            stt::reset_wake_recognizer();
+            stt::reset_speech_recognizer();
+            audio_processing::reset();
         }
 
         recorder::read_microphone(&mut frame_buffer);
@@ -175,6 +193,7 @@ fn recognize_command(
     let mut silence_frames: u32 = 0;
     let mut start = SystemTime::now();
     let mut first_recognition = prefed_audio;
+    let mut was_speaking = false;
     
     // longer silence threshold for commands (user might pause to think)
     // 5 seconds
@@ -183,6 +202,22 @@ fn recognize_command(
     loop {
         if crate::should_stop() {
             return;
+        }
+
+        // ignore the microphone while Jarvis itself is talking (reply sound, spoken answer)
+        if audio::is_speaking() {
+            recorder::read_microphone(frame_buffer);
+            was_speaking = true;
+            silence_frames = 0;
+            start = SystemTime::now();
+            continue;
+        }
+        if was_speaking {
+            was_speaking = false;
+            vad_state = VadState::WaitingForVoice;
+            audio_buffer.clear();
+            stt::reset_speech_recognizer();
+            audio_processing::reset();
         }
         
         recorder::read_microphone(frame_buffer);
@@ -435,6 +470,9 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
                 ipc::send(IpcEvent::Error { message: msg.to_string() });
             }
         }
+    } else if jarvis_core::ai::fallback_enabled() {
+        info!("No command found, asking AI: {}", text);
+        ask_ai(text.to_string());
     } else {
         info!("No command found for: {}", text);
         voices::play_not_found();
@@ -447,6 +485,25 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
     false // no chain on error or not found
 }
 
+
+/// Answer an unknown phrase with AI and read the answer aloud (in the background,
+/// so the microphone loop keeps running).
+fn ask_ai(question: String) {
+    std::thread::spawn(move || match jarvis_core::ai::chat(&question) {
+        Ok(answer) => {
+            info!("AI answer: {}", answer);
+            ipc::send(IpcEvent::AiAnswer { question: question.clone(), text: answer.clone() });
+            if let Err(e) = commands::runner::speak(&jarvis_core::ai::for_speech(&answer)) {
+                error!("Cannot speak the AI answer: {}", e);
+            }
+        }
+        Err(e) => {
+            error!("{}", e);
+            voices::play_error();
+            ipc::send(IpcEvent::Error { message: e });
+        }
+    });
+}
 
 pub fn close(code: i32) {
     info!("Closing application.");

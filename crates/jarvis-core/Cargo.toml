@@ -81,5 +81,7 @@ jarvis_app = [
 intent = ["intent-classifier", "tokio", "fastembed"]
 lua = ["mlua", "reqwest", "winrt-notification"]
 # command builder runner ("steps" commands)
-steps = ["enigo", "sysinfo", "reqwest", "winrt-notification", "windows-sys", "windows", "tungstenite", "scraper"]
+# ChatGPT / OpenAI-compatible answers
+ai = ["reqwest"]
+steps = ["ai", "enigo", "sysinfo", "reqwest", "winrt-notification", "windows-sys", "windows", "tungstenite", "scraper"]
 lua_only = ["lua", "tokio"]
