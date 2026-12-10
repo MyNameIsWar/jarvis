@@ -11,6 +11,8 @@ pub mod time;
 
 pub mod audio;
 pub mod commands;
+#[cfg(feature = "ai")]
+pub mod ai;
 pub mod config;
 pub mod db;
 pub mod i18n;
@@ -61,7 +63,6 @@ pub static APP_DIRS: OnceCell<AppDirs> = OnceCell::new();
 pub static APP_CONFIG_DIR: OnceCell<PathBuf> = OnceCell::new();
 pub static APP_LOG_DIR: OnceCell<PathBuf> = OnceCell::new();
 pub static DB: OnceCell<Arc<RwLock<db::structs::Settings>>> = OnceCell::new();
-pub static COMMANDS_LIST: OnceCell<Vec<JCommandsList>> = OnceCell::new();
 
 // re-exports
 pub use commands::JCommandsList;

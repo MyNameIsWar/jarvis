@@ -2,7 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::fs;
 
-use once_cell::sync::OnceCell;
+use once_cell::sync::Lazy;
+use parking_lot::RwLock;
 
 use crate::commands::JCommandsList;
 use crate::i18n;
@@ -11,7 +12,7 @@ use crate::models::embedding::EmbeddingModel;
 
 // no outer Mutex needed - state is immutable after init.
 // the embedding model has its own internal Mutex.
-static CLASSIFIER: OnceCell<EmbeddingClassifierState> = OnceCell::new();
+static CLASSIFIER: Lazy<RwLock<Option<EmbeddingClassifierState>>> = Lazy::new(|| RwLock::new(None));
 
 struct IntentVector {
     id: String,
@@ -32,10 +33,6 @@ const HASH_FILE: &str = "embedding_hash.txt";
 
 // init with a model loaded through the registry
 pub fn init_with_model(model: Arc<EmbeddingModel>, commands: &[JCommandsList]) -> Result<(), String> {
-    if CLASSIFIER.get().is_some() {
-        return Ok(());
-    }
-
     info!("Initializing embedding classifier...");
 
     let current_hash = crate::commands::commands_hash(commands);
@@ -70,8 +67,8 @@ pub fn init_with_model(model: Arc<EmbeddingModel>, commands: &[JCommandsList]) -
 
     info!("Embedding classifier ready with {} intents", intents.len());
 
-    CLASSIFIER.set(EmbeddingClassifierState { model, intents })
-        .map_err(|_| "Classifier already set".to_string())?;
+    // replaces the previous state on reload
+    *CLASSIFIER.write() = Some(EmbeddingClassifierState { model, intents });
 
     Ok(())
 }
@@ -129,7 +126,8 @@ fn build_intent_vectors(
 }
 
 pub fn classify(text: &str) -> Result<(String, f64), String> {
-    let state = CLASSIFIER.get().ok_or("Classifier not initialized")?;
+    let guard = CLASSIFIER.read();
+    let state = guard.as_ref().ok_or("Classifier not initialized")?;
     
     // only the embedding model needs locking, intents are read-only
     let embeddings = state.model.embedding.lock().embed(vec![text], None)
