@@ -310,8 +310,7 @@
         try {
             await win.setResizable(true)
             await win.setMinSize(new LogicalSize(900, 600))
-            await win.setSize(new LogicalSize(1180, 780))
-            await win.center()
+            await invoke("fit_window", { width: 1180 })
         } catch (e) {
             console.warn("window resize failed", e)
         }
@@ -319,9 +318,8 @@
     async function restore() {
         try {
             await win.setMinSize(null)
-            await win.setSize(new LogicalSize(550, 800))
+            await invoke("fit_window", { width: 550 })
             await win.setResizable(false)
-            await win.center()
         } catch (e) {
             console.warn("window restore failed", e)
         }

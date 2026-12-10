@@ -46,6 +46,15 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = tauri_commands::fit_to_work_area(&window, 550.0) {
+                    eprintln!("Failed to fit the window: {}", e);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // audio
             tauri_commands::pv_get_audio_devices,
@@ -58,6 +67,8 @@ fn main() {
 
             // etc
             tauri_commands::get_app_version,
+            tauri_commands::open_log_terminal,
+            tauri_commands::fit_window,
             tauri_commands::get_accent_color,
             tauri_commands::get_author_name,
             tauri_commands::get_repository_link,

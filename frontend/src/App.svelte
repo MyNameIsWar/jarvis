@@ -4,6 +4,7 @@
     import routes from "../.routify/routes.default.js"
     import { SvelteUIProvider } from "@svelteuidev/core"
     import Events from "./Events.svelte"
+    import { invoke } from "@tauri-apps/api/core"
 
     import {
         loadVoiceSetting,
@@ -13,6 +14,7 @@
         enableIpc,
         disableIpc,
         isJarvisRunning,
+        currentLanguage,
         loadTranslations
     } from "@/stores"
 
@@ -48,3 +50,30 @@
 </SvelteUIProvider>
 
 <Events />
+
+<button
+    class="log-button"
+    title={$currentLanguage === "en" ? "Show the live log" : "Показать живой лог"}
+    on:click={() => invoke("open_log_terminal").catch(e => console.warn("log", e))}
+>📜 {$currentLanguage === "en" ? "Log" : "Лог"}</button>
+
+<style>
+    .log-button {
+        position: fixed;
+        left: 10px;
+        bottom: 10px;
+        z-index: 50;
+        padding: 3px 9px;
+        font-size: 12px;
+        color: #8a8d90;
+        background: rgba(20, 22, 26, 0.75);
+        border: 1px solid #2b2e33;
+        border-radius: 6px;
+        cursor: pointer;
+        opacity: 0.6;
+        transition: opacity 0.2s;
+    }
+    .log-button:hover {
+        opacity: 1;
+    }
+</style>

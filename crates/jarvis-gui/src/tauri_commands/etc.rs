@@ -112,3 +112,62 @@ fn accent_color() -> Option<String> {
 fn accent_color() -> Option<String> {
     None
 }
+
+/// Open a terminal window that follows the assistant's log file.
+#[tauri::command]
+pub fn open_log_terminal() -> Result<(), String> {
+    let path = APP_LOG_DIR
+        .get()
+        .ok_or("log directory is not initialized")?
+        .join(config::LOG_FILE_NAME);
+    let script = format!(
+        "$Host.UI.RawUI.WindowTitle = 'Jarvis log'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -LiteralPath '{}' -Encoding UTF8 -Tail 200 -Wait",
+        path.display().to_string().replace('\'', "''")
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NoExit", "-Command", &script])
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = script;
+        std::process::Command::new("xdg-open").arg(&path).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Resize the window to `width` (logical px) and the height of the screen's work area
+/// (the screen without the taskbar) minus a small margin, and center it there.
+pub fn fit_to_work_area(window: &tauri::WebviewWindow, width: f64) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .or(window.primary_monitor().map_err(|e| e.to_string())?)
+        .ok_or("no monitor")?;
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (aw, ah) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
+    let (ax, ay) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
+
+    // 3% of the free height is kept as a margin above and below the window
+    let height = (ah * 0.97).floor().max(400.0);
+    let width = width.min(aw * 0.97).floor();
+    window
+        .set_size(tauri::LogicalSize::new(width, height))
+        .map_err(|e| e.to_string())?;
+    window
+        .set_position(tauri::LogicalPosition::new(ax + (aw - width) / 2.0, ay + (ah - height) / 2.0))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn fit_window(window: tauri::WebviewWindow, width: f64) -> Result<(), String> {
+    fit_to_work_area(&window, width)
+}

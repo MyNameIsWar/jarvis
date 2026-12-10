@@ -1,3 +1,6 @@
+// no console window in release builds: the live log opens from the GUI on demand
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use jarvis_core::slots;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
