@@ -21,7 +21,7 @@ Some commands (volume, windows, Steam) are AutoHotkey scripts. They are compiled
 
 Every CI run also publishes `jarvis-patch` (about 25 MB instead of ~190 MB): both executables, the built-in command packs and the browser extension. Unzip it and run `update.cmd`; it closes Jarvis, copies the files over the installed version and starts it again. Your own commands in `%APPDATA%` are not touched. Models, sounds and DLLs only change with the full installer.
 
-Jarvis can also update itself: on start it checks the latest published GitHub release and shows a button next to the version. It downloads `Jarvis-patch.zip` from the release and runs its `update.cmd`. If the release notes contain `[installer]`, it downloads the full installer instead (use that when models, sounds or DLLs changed). Releases made by a `v*` tag start as drafts and must be published before Jarvis sees them.
+Jarvis can also update itself: on start it checks the latest published GitHub release and shows a button next to the version. It downloads `Jarvis-patch.zip` from the release and runs its `update.cmd`. If the release notes contain `[installer]`, it downloads the full installer instead (use that when models, sounds or DLLs changed). To release, push a tag like `v0.3.1` on master: CI sets that version in the build, makes the installer and the patch and publishes the release with both files.
 
 ### Browser extension
 
