@@ -97,3 +97,15 @@ pub fn read_pack_file(pack: String, file: String) -> Result<String, String> {
 pub fn write_pack_file(pack: String, file: String, text: String) -> Result<(), String> {
     commands::write_pack_file(&pack, &file, &text).map(|_| ())
 }
+
+/// Open the folder with the user's command packs in Explorer (created if missing).
+#[tauri::command]
+pub fn open_user_commands_dir() -> Result<String, String> {
+    let dir = commands::user_dir().ok_or("config directory is not initialized")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    std::process::Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    Ok(dir.display().to_string())
+}

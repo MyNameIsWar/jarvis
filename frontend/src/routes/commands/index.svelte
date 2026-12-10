@@ -241,6 +241,14 @@
         }
     }
 
+    async function openCommandsFolder() {
+        try {
+            await invoke<string>("open_user_commands_dir")
+        } catch (e) {
+            error = String(e)
+        }
+    }
+
     // ### helpers
     function title(c: JCommand): string {
         return c.description || (c.phrases?.[lang] || [])[0] || (c.phrases?.ru || c.phrases?.en || [])[0] || c.id
@@ -397,6 +405,9 @@
                         </li>
                     {/each}
                 </ul>
+                <button class="ext-toggle" title="%APPDATA%\io.github.mynameiswar.jarvis\commands" on:click={openCommandsFolder}>
+                    📁 {tr("Открыть папку команд", "Open commands folder")}
+                </button>
                 <button class="ext-toggle" on:click={() => (showExtension = !showExtension)}>
                     🧩 {tr("Расширение для браузера", "Browser extension")}
                 </button>

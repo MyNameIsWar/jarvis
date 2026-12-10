@@ -102,6 +102,7 @@ fn main() {
             tauri_commands::set_command_pack_enabled,
             tauri_commands::validate_command_steps,
             tauri_commands::browser_extension_dir,
+            tauri_commands::open_user_commands_dir,
             tauri_commands::command_to_toml,
             tauri_commands::command_from_toml,
             tauri_commands::read_pack_file,

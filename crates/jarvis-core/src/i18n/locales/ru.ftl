@@ -45,7 +45,7 @@ stats-loading = Загрузка...
 # FOOTER
 footer-author = Автор проекта
 footer-telegram = Наш телеграм канал
-footer-github = Github репозиторий проекта
+footer-github = Форк проекта на GitHub
 footer-support = Поддержать проект на
 
 # SETTINGS
