@@ -28,6 +28,13 @@ mod tray;
 static SHOULD_STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), String> {
+    // started by a browser as the extension's native messaging host: only relay messages
+    // (nothing may be printed to stdout in this mode)
+    if let Some(origin) = commands::browser::native_origin_arg() {
+        commands::browser::native_relay(&origin);
+        return Ok(());
+    }
+
     // initialize directories
     config::init_dirs()?;
 
@@ -135,6 +142,13 @@ fn main() -> Result<(), String> {
     let reload_rt = Arc::clone(&rt);
     commands::runner::set_reload_handler(move || reload_commands(&reload_rt));
     commands::browser::start();
+    if let Some(dir) = APP_CONFIG_DIR.get().cloned() {
+        std::thread::spawn(move || {
+            if let Err(e) = commands::browser::register_native_host(&dir) {
+                warn!("Native messaging host was not registered: {}", e);
+            }
+        });
+    }
 
     // pick up packs edited in the builder (or by hand) even when the GUI is not connected
     let watch_rt = Arc::clone(&rt);

@@ -1,10 +1,64 @@
-// Jarvis browser bridge: connects to the assistant on ws://127.0.0.1:9713 and runs
-// its requests in the active tab. Nothing is sent anywhere else.
+// Jarvis browser bridge. Talks to the assistant through native messaging
+// (the browser starts jarvis-app.exe as a relay) and falls back to the local
+// WebSocket ws://127.0.0.1:9713 when the native host is not registered.
+// Nothing is sent anywhere else.
 
 const URL = "ws://127.0.0.1:9713"
+const NATIVE_HOST = "io.github.mynameiswar.jarvis"
 let ws = null
+let port = null
+let nativeReady = false // relay is connected to the running assistant
+let nativeFailedAt = 0
 
-function connect() {
+async function onRequest(text, reply) {
+    let req
+    try {
+        req = typeof text === "string" ? JSON.parse(text) : text
+    } catch {
+        return
+    }
+    if (!req || req.id === undefined) {
+        if (req && req.type === "native-status") nativeReady = !!req.connected
+        return
+    }
+    let answer
+    try {
+        answer = { id: req.id, ok: true, result: (await handle(req)) ?? null }
+    } catch (err) {
+        answer = { id: req.id, ok: false, error: String(err && err.message ? err.message : err) }
+    }
+    reply(JSON.stringify(answer))
+}
+
+function connectNative() {
+    if (port) return true
+    // retry a missing host only once a minute
+    if (nativeFailedAt && Date.now() - nativeFailedAt < 60000) return false
+    try {
+        port = chrome.runtime.connectNative(NATIVE_HOST)
+    } catch {
+        port = null
+        nativeFailedAt = Date.now()
+        return false
+    }
+    port.onMessage.addListener(msg => onRequest(msg, text => port && port.postMessage(JSON.parse(text))))
+    port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError
+        port = null
+        nativeReady = false
+        nativeFailedAt = Date.now()
+        connectSocket()
+    })
+    // the native port is used instead of the socket
+    if (ws) {
+        try { ws.close() } catch {}
+        ws = null
+    }
+    return true
+}
+
+function connectSocket() {
+    if (port) return
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
     try {
         ws = new WebSocket(URL)
@@ -12,30 +66,21 @@ function connect() {
         ws = null
         return
     }
-    ws.onmessage = async event => {
-        let req
-        try {
-            req = JSON.parse(event.data)
-        } catch {
-            return
-        }
-        let reply
-        try {
-            reply = { id: req.id, ok: true, result: (await handle(req)) ?? null }
-        } catch (err) {
-            reply = { id: req.id, ok: false, error: String(err && err.message ? err.message : err) }
-        }
-        if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply))
-    }
+    ws.onmessage = event => onRequest(event.data, text => ws && ws.readyState === WebSocket.OPEN && ws.send(text))
     ws.onclose = () => {
         ws = null
     }
     ws.onerror = () => {}
 }
 
-// keep the service worker and the socket alive, reconnect when the assistant restarts
+function connect() {
+    if (!connectNative()) connectSocket()
+}
+
+// keep the service worker and the connection alive, reconnect when the assistant restarts
 setInterval(() => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "keepalive" }))
+    if (port) port.postMessage({ type: "keepalive" })
+    else if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "keepalive" }))
     else connect()
 }, 5000)
 chrome.alarms.create("jarvis-keepalive", { periodInMinutes: 0.5 })
@@ -45,7 +90,10 @@ chrome.runtime.onInstalled.addListener(connect)
 connect()
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg === "status") sendResponse({ connected: !!ws && ws.readyState === WebSocket.OPEN })
+    if (msg === "status") sendResponse({
+        connected: (!!port && nativeReady) || (!!ws && ws.readyState === WebSocket.OPEN),
+        native: !!port,
+    })
 })
 
 async function activeTab() {

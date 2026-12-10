@@ -884,6 +884,14 @@ Section Uninstall
     RmDir /r "$APPDATA\${BUNDLEID}\commands"
   ${EndIf}
 
+  ; Jarvis: forget the browser extension's native messaging host (jarvis-app.exe registers it on start)
+  ${If} $UpdateMode <> 1
+    DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\io.github.mynameiswar.jarvis"
+    DeleteRegKey HKCU "Software\Chromium\NativeMessagingHosts\io.github.mynameiswar.jarvis"
+    DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\io.github.mynameiswar.jarvis"
+    DeleteRegKey HKCU "Software\Yandex\YandexBrowser\NativeMessagingHosts\io.github.mynameiswar.jarvis"
+  ${EndIf}
+
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif

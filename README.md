@@ -21,6 +21,12 @@ Some commands (volume, windows, Steam) are AutoHotkey scripts. They are compiled
 
 Every CI run also publishes `jarvis-patch` (about 25 MB instead of ~190 MB): both executables, the built-in command packs and the browser extension. Unzip it and run `update.cmd`; it closes Jarvis, copies the files over the installed version and starts it again. Your own commands in `%APPDATA%` are not touched. Models, sounds and DLLs only change with the full installer.
 
+Jarvis can also update itself: on start it checks the latest published GitHub release and shows a button next to the version. It downloads `Jarvis-patch.zip` from the release and runs its `update.cmd`. If the release notes contain `[installer]`, it downloads the full installer instead (use that when models, sounds or DLLs changed). Releases made by a `v*` tag start as drafts and must be published before Jarvis sees them.
+
+### Browser extension
+
+The extension in `resources/browser-extension` talks to Jarvis through native messaging: the browser starts `jarvis-app.exe` as a small relay, which Jarvis registers for Chrome, Edge, Yandex Browser and Opera on every start. If that is not available it falls back to the local WebSocket `ws://127.0.0.1:9713`. The manifest has a fixed `key`, so the unpacked extension always gets the ID `hcgcghngomiecoepfldffimhjloflpbh`.
+
 ## How it works
 
 | Part | What it does | Technology |
