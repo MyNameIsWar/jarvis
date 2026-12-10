@@ -176,6 +176,30 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
     }
 }
 
+/// Changes whenever a user pack (`command.toml`) or the enabled/disabled state (`packs.toml`)
+/// changes on disk. The assistant polls it to pick up edits even without the GUI connected.
+pub fn user_files_fingerprint() -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let Some(dir) = user_dir() else { return 0 };
+    let stamp = |path: &Path, hasher: &mut std::collections::hash_map::DefaultHasher| {
+        path.hash(hasher);
+        if let Ok(meta) = fs::metadata(path) {
+            meta.len().hash(hasher);
+            meta.modified().ok().hash(hasher);
+        }
+    };
+    stamp(&dir.join(PACKS_STATE_FILE), &mut hasher);
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut packs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        packs.sort();
+        for pack in packs {
+            stamp(&pack.join("command.toml"), &mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
 /// The user copy of a pack, created on first edit (scripts and other files of a bundled pack are copied).
 fn ensure_user_pack(name: &str) -> Result<PathBuf, String> {
     validate_pack_name(name)?;

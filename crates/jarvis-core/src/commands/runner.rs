@@ -100,7 +100,7 @@ pub fn run_detached(
 
 /// Read text aloud with the Windows voice (blocks until done).
 pub fn speak(text: &str) -> Result<(), String> {
-    platform::say(text)
+    crate::audio::while_speaking(|| platform::say(text))
 }
 
 pub fn get_var(name: &str) -> Option<String> {
@@ -315,7 +315,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
 
         Step::Bat { script, wait } => platform::run_bat(&ctx.fill(script), *wait)?,
-        Step::Say { text } => platform::say(&ctx.fill(text))?,
+        Step::Say { text } => speak(&ctx.fill(text))?,
         Step::Play { sound } => {
             let sound = ctx.fill(sound);
             let as_path = resolve_local(ctx.cmd_path, &sound);
@@ -367,7 +367,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             ctx.locals.remove(save_to);
             set_var(save_to, &answer);
             if *say {
-                platform::say(&crate::ai::for_speech(&answer))?;
+                speak(&crate::ai::for_speech(&answer))?;
             }
         }
 

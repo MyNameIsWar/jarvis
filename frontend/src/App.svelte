@@ -10,8 +10,9 @@
         loadAppInfo,
         startStatsPolling,
         stopStatsPolling,
-        connectIpc,
-        disconnectIpc,
+        enableIpc,
+        disableIpc,
+        isJarvisRunning,
         loadTranslations
     } from "@/stores"
 
@@ -23,16 +24,22 @@
         // start process monitoring
         startStatsPolling(5000)
 
-        // connect to IPC
-        connectIpc()
+        // stay connected to the assistant on every page; reconnects when it restarts
+        enableIpc()
 
         // load language
         loadTranslations()
     })
 
+    // as soon as the process appears, connect without waiting for the retry timer
+    const unsubscribeRunning = isJarvisRunning.subscribe(running => {
+        if (running) enableIpc()
+    })
+
     onDestroy(() => {
+        unsubscribeRunning()
         stopStatsPolling()
-        disconnectIpc()
+        disableIpc()
     })
 </script>
 

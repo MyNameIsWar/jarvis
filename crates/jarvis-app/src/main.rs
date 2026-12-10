@@ -136,6 +136,24 @@ fn main() -> Result<(), String> {
     commands::runner::set_reload_handler(move || reload_commands(&reload_rt));
     commands::browser::start();
 
+    // pick up packs edited in the builder (or by hand) even when the GUI is not connected
+    let watch_rt = Arc::clone(&rt);
+    std::thread::spawn(move || {
+        let mut last = commands::user_files_fingerprint();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if should_stop() {
+                break;
+            }
+            let now = commands::user_files_fingerprint();
+            if now != last {
+                last = now;
+                info!("Command files changed on disk, reloading");
+                reload_commands(&watch_rt);
+            }
+        }
+    });
+
     let ipc_action_rt = Arc::clone(&rt);
     ipc::set_action_handler(move |action| {
         match action {

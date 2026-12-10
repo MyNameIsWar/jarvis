@@ -218,9 +218,17 @@
         return out
     }
 
-    $: canSave = Object.values(draft.phrases).some(list => list.some(p => p.trim())) && !problem
+    // a phrase typed but not yet added with Enter/＋ counts too
+    $: hasPhrases = newPhrase.trim() !== "" || Object.values(draft.phrases).some(list => list.some(p => p.trim()))
+    $: canSave = hasPhrases && !problem
+    $: saveHint = !hasPhrases
+        ? tr("Добавьте хотя бы одну фразу", "Add at least one phrase")
+        : problem
+            ? problem
+            : tr("Сохранить (Ctrl+S)", "Save (Ctrl+S)")
 
     async function save() {
+        if (newPhrase.trim()) addPhrase()
         if (codeMode && tomlDirty && !(await applyToml())) return
         if (codeMode && scriptFile && scriptText !== scriptLoaded) await saveScript()
         if (canSave) dispatch("save", normalized())
@@ -375,7 +383,7 @@
                 <button class="icon big" title={tr("Выполнить через 2 секунды", "Run in 2 seconds")} on:click={runSoon}>
                     {runCountdown > 0 ? runCountdown : "▷|"}
                 </button>
-                <button class="icon big" title={tr("Сохранить (Ctrl+S)", "Save (Ctrl+S)")} disabled={!canSave} on:click={save}>💾</button>
+                <button class="icon big" title={saveHint} disabled={!canSave} on:click={save}>💾</button>
                 <button
                     class="icon big hold"
                     title={tr("Выйти без сохранения (удерживайте)", "Exit without saving (hold)")}

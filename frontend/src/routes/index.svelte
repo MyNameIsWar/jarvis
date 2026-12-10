@@ -16,8 +16,6 @@
     import {
         isJarvisRunning,
         updateJarvisStats,
-        enableIpc,
-        disableIpc,
         translate,
         translations,
         lastAiAnswer
@@ -28,18 +26,9 @@
     let processRunning = false
     let launching = false
     let launchError = ""
-    let wasRunning = false  // track previous state
-
-    isJarvisRunning.subscribe((value) => {
+    // the IPC connection itself is managed app-wide in App.svelte
+    const unsubscribeRunning = isJarvisRunning.subscribe((value) => {
         processRunning = value
-        if (value) {
-            enableIpc()
-            wasRunning = true
-        } else if (wasRunning) {
-            // only disable if it was running before
-            disableIpc()
-            wasRunning = false
-        }
     })
 
     onMount(async () => {
@@ -50,9 +39,7 @@
         }
     })
 
-    onDestroy(() => {
-        disableIpc()
-    })
+    onDestroy(unsubscribeRunning)
 
     async function runAssistant() {
         launching = true
