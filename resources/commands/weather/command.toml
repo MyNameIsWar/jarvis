@@ -32,7 +32,3 @@ phrases.en = [
     "set city",
     "change city",
 ]
-phrases.ua = [
-    "встанови місто",
-    "зміни місто",
-]

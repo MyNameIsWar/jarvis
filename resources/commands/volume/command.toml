@@ -14,6 +14,11 @@ phrases.ru = [
     "режим без звука",
     "отключи звук",
 ]
+phrases.en = [
+    "mute sound",
+    "mute volume",
+    "turn off sound",
+]
 
 [[commands]]
 id = "volume_unmute"
@@ -29,6 +34,11 @@ phrases.ru = [
     "включи звук",
     "режим со звуком",
     "верни звук",
+]
+phrases.en = [
+    "unmute sound",
+    "unmute volume",
+    "turn on sound",
 ]
 
 [[commands]]
@@ -56,6 +66,12 @@ phrases.ru = [
     "установи громкость на минимум",
     "минимальный уровень громкости",
 ]
+phrases.en = [
+    "volume minimum",
+    "lower the volume",
+    "make it quieter",
+    "volume to minimum",
+]
 
 [[commands]]
 id = "volume_mid"
@@ -81,6 +97,12 @@ phrases.ru = [
     "средний уровень громкости",
     "поставь звук на середину",
     "установи громкость на середину",
+]
+phrases.en = [
+    "volume fifty",
+    "volume to fifty",
+    "medium volume",
+    "volume to half",
 ]
 
 [[commands]]
@@ -108,4 +130,10 @@ phrases.ru = [
     "звук на максимум",
     "полная громкость",
     "полный уровень громкости",
+]
+phrases.en = [
+    "volume maximum",
+    "volume to maximum",
+    "full volume",
+    "volume one hundred",
 ]

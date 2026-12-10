@@ -15,3 +15,9 @@ phrases.ru = [
     "на этом всё",
     "хватит слушать",
 ]
+phrases.en = [
+    "that's all",
+    "enough",
+    "cancel",
+    "stop listening",
+]

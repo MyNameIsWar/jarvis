@@ -9,47 +9,165 @@ use seqdiff::ratio;
 mod structs;
 pub use structs::*;
 
-use crate::{config, i18n, APP_DIR};
+pub mod steps;
+pub mod laitis;
+#[cfg(feature = "steps")]
+pub mod runner;
+#[cfg(feature = "steps")]
+pub mod browser;
+#[cfg(feature = "steps")]
+mod aim;
+#[cfg(feature = "steps")]
+mod uia;
+
+use once_cell::sync::Lazy;
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use crate::{config, i18n, APP_CONFIG_DIR, APP_DIR};
 
 #[cfg(feature = "lua")]
 use crate::lua::{self, SandboxLevel, CommandContext};
 
-pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
-    let mut commands: Vec<JCommandsList> = Vec::new();
+// ### COMMAND PACKS
+//
+// Bundled packs live in <app>/resources/commands, user packs in <config>/commands.
+// A user pack with the same folder name replaces the bundled one (that is how
+// edits to bundled packs are saved). Disabled packs are listed in
+// <config>/commands/packs.toml.
 
-    let commands_path = APP_DIR.join(config::COMMANDS_PATH);
-    let cmd_dirs = fs::read_dir(&commands_path)
-        .map_err(|e| format!("Error reading commands directory {:?}: {}", commands_path, e))?;
+const PACKS_STATE_FILE: &str = "packs.toml";
 
-    for entry in cmd_dirs.flatten() {
-        let cmd_path = entry.path();
-        let toml_file = cmd_path.join("command.toml");
-        
-        if !toml_file.exists() {
-            continue;
-        }
-        
-        let content = match fs::read_to_string(&toml_file) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Failed to read {}: {}", toml_file.display(), e);
-                continue;
-            }
-        };
+static COMMANDS: Lazy<RwLock<Arc<Vec<JCommandsList>>>> = Lazy::new(|| RwLock::new(Arc::new(Vec::new())));
 
-        let file: JCommandsList = match toml::from_str(&content) {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("Failed to parse {}: {}", toml_file.display(), e);
-                continue;
-            }
-        };
+/// Currently loaded (enabled) command packs.
+pub fn list() -> Arc<Vec<JCommandsList>> {
+    COMMANDS.read().clone()
+}
 
-        commands.push(JCommandsList {
-            path: cmd_path,
-            commands: file.commands,
-        });
+/// Replace the loaded command packs.
+pub fn set_list(commands: Vec<JCommandsList>) {
+    *COMMANDS.write() = Arc::new(commands);
+}
+
+pub fn bundled_dir() -> PathBuf {
+    APP_DIR.join(config::COMMANDS_PATH)
+}
+
+pub fn user_dir() -> Option<PathBuf> {
+    APP_CONFIG_DIR.get().map(|d| d.join("commands"))
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct PacksState {
+    #[serde(default)]
+    disabled: Vec<String>,
+}
+
+fn read_packs_state() -> PacksState {
+    user_dir()
+        .and_then(|d| fs::read_to_string(d.join(PACKS_STATE_FILE)).ok())
+        .and_then(|c| toml::from_str(&c).ok())
+        .unwrap_or_default()
+}
+
+pub fn is_pack_enabled(name: &str) -> bool {
+    !read_packs_state().disabled.iter().any(|d| d == name)
+}
+
+pub fn set_pack_enabled(name: &str, enabled: bool) -> Result<(), String> {
+    let dir = user_dir().ok_or("config directory is not initialized")?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut state = read_packs_state();
+    state.disabled.retain(|d| d != name);
+    if !enabled {
+        state.disabled.push(name.to_string());
     }
+    state.disabled.sort();
+    let content = toml::to_string(&state).map_err(|e| e.to_string())?;
+    fs::write(dir.join(PACKS_STATE_FILE), content).map_err(|e| e.to_string())
+}
+
+/// A command pack as shown in the command builder.
+#[derive(Serialize, Debug, Clone)]
+pub struct PackInfo {
+    /// folder name, also the pack id
+    pub name: String,
+    pub path: PathBuf,
+    /// shipped with the app (not created by the user)
+    pub bundled: bool,
+    /// a bundled pack that the user edited (saved in the user folder)
+    pub modified: bool,
+    pub enabled: bool,
+    pub commands: Vec<JCommand>,
+    /// set when command.toml cannot be read
+    pub error: Option<String>,
+}
+
+pub fn read_pack(dir: &Path) -> Result<JCommandsList, String> {
+    let toml_file = dir.join("command.toml");
+    let content = fs::read_to_string(&toml_file)
+        .map_err(|e| format!("Failed to read {}: {}", toml_file.display(), e))?;
+    let file: JCommandsList = toml::from_str(&content)
+        .map_err(|e| format!("Failed to parse {}: {}", toml_file.display(), e))?;
+    Ok(JCommandsList { path: dir.to_path_buf(), commands: file.commands })
+}
+
+fn pack_dirs(root: &Path) -> Vec<(String, PathBuf)> {
+    let mut dirs: Vec<(String, PathBuf)> = fs::read_dir(root)
+        .map(|entries| entries.flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("command.toml").is_file())
+            .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_string(), p)))
+            .collect())
+        .unwrap_or_default();
+    dirs.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    dirs
+}
+
+/// All packs, enabled or not, with user packs replacing bundled ones.
+pub fn scan_packs() -> Vec<PackInfo> {
+    let state = read_packs_state();
+    let bundled = pack_dirs(&bundled_dir());
+    let user = user_dir().map(|d| pack_dirs(&d)).unwrap_or_default();
+
+    let mut names: Vec<String> = bundled.iter().chain(user.iter()).map(|(n, _)| n.clone()).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+
+    names.into_iter().map(|name| {
+        let bundled_path = bundled.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone());
+        let user_path = user.iter().find(|(n, _)| *n == name).map(|(_, p)| p.clone());
+        let path = user_path.clone().or(bundled_path.clone()).unwrap();
+        let (commands, error) = match read_pack(&path) {
+            Ok(list) => (list.commands, None),
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        PackInfo {
+            enabled: !state.disabled.contains(&name),
+            bundled: bundled_path.is_some(),
+            modified: bundled_path.is_some() && user_path.is_some(),
+            name,
+            path,
+            commands,
+            error,
+        }
+    }).collect()
+}
+
+/// Enabled command packs, ready for the assistant.
+pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
+    let commands: Vec<JCommandsList> = scan_packs()
+        .into_iter()
+        .filter(|p| {
+            if let Some(e) = &p.error {
+                warn!("{}", e);
+            }
+            p.enabled && p.error.is_none()
+        })
+        .map(|p| JCommandsList { path: p.path, commands: p.commands })
+        .collect();
 
     if commands.is_empty() {
         Err("No commands found".into())
@@ -57,6 +175,185 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
         info!("Loaded {} command pack(s)", commands.len());
         Ok(commands)
     }
+}
+
+/// Changes whenever a user pack (`command.toml`) or the enabled/disabled state (`packs.toml`)
+/// changes on disk. The assistant polls it to pick up edits even without the GUI connected.
+pub fn user_files_fingerprint() -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let Some(dir) = user_dir() else { return 0 };
+    let stamp = |path: &Path, hasher: &mut std::collections::hash_map::DefaultHasher| {
+        path.hash(hasher);
+        if let Ok(meta) = fs::metadata(path) {
+            meta.len().hash(hasher);
+            meta.modified().ok().hash(hasher);
+        }
+    };
+    stamp(&dir.join(PACKS_STATE_FILE), &mut hasher);
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut packs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        packs.sort();
+        for pack in packs {
+            stamp(&pack.join("command.toml"), &mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// The user copy of a pack, created on first edit (scripts and other files of a bundled pack are copied).
+fn ensure_user_pack(name: &str) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+    let bundled = bundled_dir().join(name);
+    if !dir.exists() && bundled.is_dir() {
+        copy_dir(&bundled, &dir).map_err(|e| format!("Failed to copy {}: {}", bundled.display(), e))?;
+    }
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Where a pack lives now: the user copy if there is one, otherwise the bundled pack.
+pub fn pack_dir(name: &str) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    if let Some(user) = user_dir().map(|d| d.join(name)).filter(|d| d.is_dir()) {
+        return Ok(user);
+    }
+    let bundled = bundled_dir().join(name);
+    if bundled.is_dir() {
+        Ok(bundled)
+    } else {
+        Err(format!("pack `{}` not found", name))
+    }
+}
+
+const EDITABLE_EXTENSIONS: [&str; 4] = ["lua", "ahk", "txt", "bat"];
+
+/// A script path inside a pack: relative, no `..`, an editable text file type.
+fn checked_pack_file(rel: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(rel.trim());
+    let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let safe = !rel.as_os_str().is_empty()
+        && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+        && EDITABLE_EXTENSIONS.contains(&ext.as_str());
+    if safe {
+        Ok(rel.to_path_buf())
+    } else {
+        Err(format!("cannot edit `{}`: only .lua, .ahk, .bat and .txt files inside the pack", rel.display()))
+    }
+}
+
+/// Read a script of a pack (for the editor). A missing file reads as empty text.
+pub fn read_pack_file(pack: &str, rel: &str) -> Result<String, String> {
+    let path = pack_dir(pack)?.join(checked_pack_file(rel)?);
+    match fs::read(&path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("{}: {}", path.display(), e)),
+    }
+}
+
+/// Write a script of a pack (into the user copy).
+pub fn write_pack_file(pack: &str, rel: &str, text: &str) -> Result<PathBuf, String> {
+    let rel = checked_pack_file(rel)?;
+    let path = ensure_user_pack(pack)?.join(&rel);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    // AutoHotkey v1 reads UTF-8 scripts correctly only with a BOM
+    let mut bytes = Vec::new();
+    if rel.extension().map_or(false, |e| e.eq_ignore_ascii_case("ahk")) {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    bytes.extend_from_slice(text.as_bytes());
+    fs::write(&path, bytes).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(path)
+}
+
+/// Save a pack to the user folder (creating an override for bundled packs).
+pub fn save_pack(name: &str, commands: &[JCommand]) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+
+    ensure_user_pack(name)?;
+
+    for cmd in commands {
+        if cmd.cmd_type == "steps" {
+            steps::parse_blocks(&cmd.steps).map_err(|e| format!("{}: {}", cmd.id, e))?;
+        }
+    }
+
+    let list = JCommandsList { path: dir.clone(), commands: commands.to_vec() };
+    let content = toml::to_string(&list).map_err(|e| e.to_string())?;
+    fs::write(dir.join("command.toml"), content).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Import a Laitis Save.json: every collection becomes a user pack named "Laitis - <name>".
+/// Packs with the same name are replaced, so importing again updates them.
+pub fn import_laitis(file: &Path) -> Result<laitis::ImportStats, String> {
+    let bytes = fs::read(file).map_err(|e| format!("{}: {}", file.display(), e))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let (packs, stats) = laitis::convert(&text)?;
+    for pack in &packs {
+        save_pack(&pack.name, &pack.commands)?;
+        set_pack_enabled(&pack.name, pack.enabled)?;
+    }
+    Ok(stats)
+}
+
+/// Delete a user pack. For an edited bundled pack this restores the original.
+pub fn delete_user_pack(name: &str) -> Result<(), String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+    if dir.is_dir() {
+        fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Rename a user pack folder (bundled packs keep their names).
+pub fn rename_user_pack(old: &str, new: &str) -> Result<(), String> {
+    validate_pack_name(old)?;
+    validate_pack_name(new)?;
+    if bundled_dir().join(old).is_dir() {
+        return Err("bundled packs cannot be renamed".into());
+    }
+    let root = user_dir().ok_or("config directory is not initialized")?;
+    if root.join(new).exists() || bundled_dir().join(new).exists() {
+        return Err(format!("pack `{}` already exists", new));
+    }
+    fs::rename(root.join(old), root.join(new)).map_err(|e| e.to_string())?;
+    if !is_pack_enabled(old) {
+        set_pack_enabled(old, true)?;
+        set_pack_enabled(new, false)?;
+    }
+    Ok(())
+}
+
+fn validate_pack_name(name: &str) -> Result<(), String> {
+    let bad = name.trim().is_empty()
+        || name == "." || name == ".."
+        || name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'));
+    if bad {
+        Err(format!("invalid pack name `{}`", name))
+    } else {
+        Ok(())
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 
@@ -192,6 +489,12 @@ pub fn find_ahk_interpreter() -> Option<PathBuf> {
         }
     }
 
+    // shipped with the installer
+    let bundled = APP_DIR.join("resources").join("autohotkey").join("AutoHotkey.exe");
+    if bundled.is_file() {
+        return Some(bundled);
+    }
+
     const NAMES: [&str; 4] = ["AutoHotkeyU64.exe", "AutoHotkey.exe", "AutoHotkeyU32.exe", "AutoHotkeyA32.exe"];
 
     if let Some(paths) = std::env::var_os("PATH") {
@@ -259,6 +562,17 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
 
         // BRUH
         "voice" => Ok(true),
+
+        // command builder
+        #[cfg(feature = "steps")]
+        "steps" if runner::is_interactive(cmd_config) => runner::run_detached(
+            cmd_path.to_path_buf(),
+            cmd_config.clone(),
+            phrase.map(|p| p.to_string()),
+            slots.cloned(),
+        ),
+        #[cfg(feature = "steps")]
+        "steps" => runner::run(cmd_path, cmd_config, phrase, slots),
         
         // LUA command
         #[cfg(feature = "lua")]
@@ -278,14 +592,19 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
                 exe_path_local.as_path()
             };
 
-            // compiled .exe is preferred; otherwise run the .ahk source via an installed AutoHotkey
-            if exe_path.exists() {
+            // the compiled .exe is used unless the .ahk source was edited after it was built
+            let script_path = exe_path.with_extension("ahk");
+            let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+            let source_is_newer = match (modified(&script_path), modified(exe_path)) {
+                (Some(src), Some(exe)) => src > exe,
+                _ => false,
+            };
+            if exe_path.exists() && !source_is_newer {
                 return execute_exe(&exe_path.to_string_lossy(), &cmd_config.exe_args)
                     .map(|_| true)
                     .map_err(|e| format!("AHK process spawn error: {}", e));
             }
 
-            let script_path = exe_path.with_extension("ahk");
             if !script_path.exists() {
                 return Err(format!("AHK command not found: neither {} nor {} exist",
                     exe_path.display(), script_path.display()));
@@ -405,7 +724,7 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
-    const KNOWN_TYPES: [&str; 6] = ["lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
+    const KNOWN_TYPES: [&str; 7] = ["steps", "lua", "ahk", "cli", "voice", "terminate", "stop_chaining"];
 
     // Every bundled command pack must parse, otherwise it is silently skipped at runtime.
     #[test]
@@ -445,6 +764,7 @@ mod tests {
                             "{}: neither {} nor its .ahk source exist", at, cmd.exe_path);
                     }
                     "cli" => assert!(!cmd.cli_cmd.is_empty(), "{}: empty cli_cmd", at),
+                    "steps" => { steps::parse_blocks(&cmd.steps).unwrap_or_else(|e| panic!("{}: {}", at, e)); }
                     _ => {}
                 }
             }

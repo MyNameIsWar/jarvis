@@ -5,7 +5,7 @@ local lang = jarvis.context.language
 
 -- try to extract city name from phrase
 -- this is a simple example - you might want better parsing
-local city = phrase:match("город%s+(.+)") or phrase:match("місто%s+(.+)") or phrase:match("city%s+(.+)")
+local city = phrase:match("город%s+(.+)") or phrase:match("city%s+(.+)")
 
 if city then
     city = city:gsub("^%s*(.-)%s*$", "%1") -- trim

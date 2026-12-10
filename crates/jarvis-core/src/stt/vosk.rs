@@ -122,7 +122,6 @@ fn get_configured_model_path() -> Result<std::path::PathBuf, String> {
     let lang_code = match language.as_str() {
         "ru" => "ru",
         "en" => "us",
-        "ua" => "uk",
         other => other,
     };
 

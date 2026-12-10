@@ -11,6 +11,11 @@ phrases.ru = [
     "сверни все окна",
     "сверни окна",
 ]
+phrases.en = [
+    "minimize all windows",
+    "minimize windows",
+    "show desktop",
+]
 
 [[commands]]
 id = "windows_empty_trash"
@@ -25,6 +30,11 @@ phrases.ru = [
     "очисти корзину",
     "почисти корзину",
     "очистка корзины",
+]
+phrases.en = [
+    "empty trash",
+    "empty recycle bin",
+    "clear recycle bin",
 ]
 
 [[commands]]
@@ -41,6 +51,11 @@ phrases.ru = [
     "открой диспетчер задач",
     "диспетчер задач",
 ]
+phrases.en = [
+    "open task manager",
+    "launch task manager",
+    "task manager",
+]
 
 [[commands]]
 id = "windows_screenshot"
@@ -56,6 +71,11 @@ phrases.ru = [
     "сделай снимок экрана",
     "сними экран",
 ]
+phrases.en = [
+    "take a screenshot",
+    "screenshot",
+    "capture the screen",
+]
 
 [[commands]]
 id = "windows_blocking"
@@ -70,6 +90,11 @@ sounds.ru = [
 phrases.ru = [
     "заблокируй компьютер",
     "заблокируй комп",
+]
+phrases.en = [
+    "lock computer",
+    "lock the computer",
+    "lock screen",
 ]
 
 [[commands]]
@@ -87,6 +112,11 @@ phrases.ru = [
     "ждущий режим",
     "иди поспи",
 ]
+phrases.en = [
+    "sleep mode",
+    "go to sleep",
+    "put computer to sleep",
+]
 
 [[commands]]
 id = "windows_clipboard"
@@ -102,6 +132,11 @@ phrases.ru = [
     "покажи буфер обмена",
     "запусти буфер обмена",
     "буфер обмена",
+]
+phrases.en = [
+    "open clipboard",
+    "show clipboard",
+    "clipboard",
 ]
 
 [[commands]]
@@ -128,4 +163,10 @@ phrases.ru = [
     "поменяй язык на русский",
     "смени язык на английский",
     "поменяй язык на английский",
+]
+phrases.en = [
+    "switch keyboard layout",
+    "change keyboard layout",
+    "change language",
+    "switch language",
 ]
