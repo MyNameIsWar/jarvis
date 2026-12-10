@@ -25,6 +25,7 @@ search-placeholder = Введите команду вручную или про�
 assistant-not-running = АССИСТЕНТ НЕ ЗАПУЩЕН
 assistant-offline-hint = Настроить его можно не запуская.
 btn-start = ЗАПУСТИТЬ
+btn-retry = ПОПРОБОВАТЬ СНОВА
 btn-starting = ЗАПУСК...
 
 # STATUS
@@ -44,7 +45,7 @@ stats-loading = Загрузка...
 # FOOTER
 footer-author = Автор проекта
 footer-telegram = Наш телеграм канал
-footer-github = Github репозиторий проекта
+footer-github = Форк проекта на GitHub
 footer-support = Поддержать проект на
 
 # SETTINGS

@@ -25,6 +25,7 @@ search-placeholder = Enter a command manually or say «Jarvis» ...
 assistant-not-running = ASSISTANT NOT RUNNING
 assistant-offline-hint = You can configure it without starting.
 btn-start = START
+btn-retry = TRY AGAIN
 btn-starting = STARTING...
 
 # ### STATUS
@@ -44,7 +45,7 @@ stats-loading = Loading...
 # ### FOOTER
 footer-author = Project author
 footer-telegram = Our Telegram channel
-footer-github = Github repository
+footer-github = Project fork on GitHub
 footer-support = Support the project on
 
 # ### SETTINGS

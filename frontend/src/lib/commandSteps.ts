@@ -4,7 +4,7 @@
 export type Lang = "ru" | "en"
 export type L10n = { ru: string; en: string }
 
-export type FieldType = "text" | "textarea" | "number" | "bool" | "select" | "list" | "optbool"
+export type FieldType = "text" | "textarea" | "number" | "bool" | "select" | "list" | "optbool" | "hotkey"
 
 export interface StepField {
     key: string
@@ -297,8 +297,17 @@ export const STEPS: StepDef[] = [
     {
         do: "keys", group: "input", icon: "⌨",
         label: { ru: "Нажать сочетание клавиш", en: "Press key combination" },
-        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause." },
-        fields: [{ key: "combo", type: "text", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" }], defaults: { combo: "" },
+        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Несколько нажатий подряд через запятую: down,down,enter. Кнопка ⏺ записывает сочетание: нажмите её, потом нужные клавиши.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Several presses in a row are separated by commas: down,down,enter. The ⏺ button records a shortcut: click it, then press the keys." },
+        fields: [
+            { key: "combo", type: "hotkey", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" },
+            {
+                key: "mode", type: "select", label: { ru: "Как нажать", en: "How" }, options: [
+                    { value: "", label: { ru: "нажать и отпустить", en: "press and release" } },
+                    { value: "down", label: { ru: "зажать", en: "hold down" } },
+                    { value: "up", label: { ru: "отпустить", en: "release" } },
+                ],
+            },
+        ], defaults: { combo: "", mode: "" },
     },
     {
         do: "aim_cursor", group: "input", icon: "🎯",
@@ -430,4 +439,53 @@ export function stepSummary(step: Record<string, any>, lang: Lang): string {
         .filter(v => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))
         .map(v => Array.isArray(v) ? v.join("/") : String(v))
     return values.length ? `${def.label[lang]}: ${values.join(", ")}` : def.label[lang]
+}
+
+// ### hotkey recording (KeyboardEvent.code -> names understood by the runner)
+const CODE_NAMES: Record<string, string> = {
+    Enter: "enter", NumpadEnter: "enter", Escape: "esc", Tab: "tab", Space: "space", Backspace: "backspace",
+    Delete: "delete", Insert: "insert", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    CapsLock: "capslock", ContextMenu: "menu", Pause: "pause", ScrollLock: "scrolllock", NumLock: "numlock",
+    PrintScreen: "printscreen",
+    Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
+    Comma: "comma", Period: ".", Slash: "/", Backquote: "`", IntlBackslash: "\\",
+    NumpadMultiply: "multiply", NumpadAdd: "add", NumpadSubtract: "subtract", NumpadDecimal: "decimal", NumpadDivide: "divide",
+    MediaPlayPause: "playpause", MediaTrackNext: "next", MediaTrackPrevious: "prev", MediaStop: "stop",
+    AudioVolumeUp: "volumeup", AudioVolumeDown: "volumedown", AudioVolumeMute: "mute",
+}
+
+const MODIFIER_CODES: Record<string, string> = {
+    ControlLeft: "ctrl", ControlRight: "ctrl", ShiftLeft: "shift", ShiftRight: "shift",
+    AltLeft: "alt", AltRight: "alt", MetaLeft: "win", MetaRight: "win",
+}
+
+/** Name of the pressed key for the "keys" step, or "" for modifiers and unknown keys. */
+export function keyName(code: string): string {
+    if (MODIFIER_CODES[code]) return ""
+    if (CODE_NAMES[code]) return CODE_NAMES[code]
+    let m = /^Key([A-Z])$/.exec(code)
+    if (m) return m[1].toLowerCase()
+    m = /^Digit([0-9])$/.exec(code)
+    if (m) return m[1]
+    m = /^Numpad([0-9])$/.exec(code)
+    if (m) return "num" + m[1]
+    m = /^F([0-9]{1,2})$/.exec(code)
+    if (m) return "f" + m[1]
+    return ""
+}
+
+export function modifierName(code: string): string {
+    return MODIFIER_CODES[code] ?? ""
+}
+
+/** "ctrl+shift+t" from the modifiers held during the event and the main key. */
+export function comboOf(e: KeyboardEvent, main: string): string {
+    const parts: string[] = []
+    if (e.ctrlKey) parts.push("ctrl")
+    if (e.shiftKey) parts.push("shift")
+    if (e.altKey) parts.push("alt")
+    if (e.metaKey) parts.push("win")
+    if (main) parts.push(main)
+    return parts.join("+")
 }

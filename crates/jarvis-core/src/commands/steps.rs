@@ -179,8 +179,13 @@ pub enum Step {
     },
 
     // ### INPUT
-    /// Key combination like "ctrl+shift+esc" or "win+d"
-    Keys { combo: String },
+    /// Key combination like "ctrl+shift+esc" or "win+d"; "down,down,enter" presses them in turn
+    Keys {
+        combo: String,
+        /// "" = press and release, "down" = hold, "up" = release
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        mode: String,
+    },
     /// Interactive grid: say digits to place the cursor
     AimCursor,
     MoveCursor {

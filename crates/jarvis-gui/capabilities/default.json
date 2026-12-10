@@ -7,6 +7,8 @@
     "core:default",
     "shell:allow-open",
     "dialog:allow-message",
+    "dialog:allow-open",
+    "dialog:allow-ask",
     "fs:default",
     "fs:allow-read",
     "fs:allow-write",
