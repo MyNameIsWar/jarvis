@@ -33,6 +33,9 @@ pub enum IpcEvent {
 
     // request GUI to reveal/focus window
     RevealWindow,
+
+    // AI answered a phrase that matched no command
+    AiAnswer { question: String, text: String },
 }
 
 // Actions sent from GUI to jarvis-app

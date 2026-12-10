@@ -2,16 +2,18 @@ name: Release (Windows installer)
 
 on:
   push:
+    branches: [master]
     tags: ["v*"]
   pull_request:
-    paths:
-      - "scripts/package-windows.ps1"
-      - ".github/workflows/release-windows.yml"
-      - "crates/jarvis-gui/tauri.conf.json"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+# a new push to the same branch/PR cancels the build that is still running
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   package:
@@ -27,16 +29,47 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.97.0
 
+      # one cache for all branches: PRs restore what master (or an earlier run of the PR) built
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-windows
+
+      # a v1.2.3 tag sets the version everywhere, so the built app knows it is 1.2.3
+      # (otherwise the in-app updater would offer the same release again and again)
+      - name: Take the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "tag must look like v1.2.3, got ${{ github.ref_name }}" }
+          $c = Get-Content Cargo.toml -Raw
+          $c = ([regex]'(?m)^version = "[^"]+"').Replace($c, "version = `"$v`"", 1)
+          [IO.File]::WriteAllText("$PWD/Cargo.toml", $c)
+          $t = Get-Content crates/jarvis-gui/tauri.conf.json -Raw
+          $t = ([regex]'"version": "[^"]+"').Replace($t, "`"version`": `"$v`"", 1)
+          [IO.File]::WriteAllText("$PWD/crates/jarvis-gui/tauri.conf.json", $t)
+          Write-Host "Version $v"
+
+      - name: Build patch (executables + command packs)
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Phase patch
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-patch
+          path: target/patch/Jarvis-patch.zip
+          compression-level: 0
+          if-no-files-found: error
 
       - name: Build installer
         shell: pwsh
-        run: ./scripts/package-windows.ps1
+        run: ./scripts/package-windows.ps1 -Phase installer
 
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-windows-installer
           path: target/release/bundle/nsis/*-setup.exe
+          compression-level: 0
           if-no-files-found: error
 
       - name: Publish GitHub release
@@ -46,4 +79,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          gh release create "${{ github.ref_name }}" $installer.FullName --title "Jarvis ${{ github.ref_name }}" --generate-notes --draft
+          # the release may already exist when it was made on the GitHub site: then only attach the files
+          gh release view "${{ github.ref_name }}" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --clobber
+          } else {
+            gh release create "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --title "Jarvis ${{ github.ref_name }}" --generate-notes
+          }
+          exit $LASTEXITCODE

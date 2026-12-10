@@ -10,6 +10,9 @@
     } from "@/lib/commandsApi"
     import type { Lang } from "@/lib/commandSteps"
     import { currentLanguage, ipcConnected } from "@/stores"
+    import { invoke } from "@tauri-apps/api/core"
+    import { showInExplorer } from "@/functions"
+    import { open as openFileDialog } from "@tauri-apps/plugin-dialog"
 
     $: lang = ($currentLanguage === "en" ? "en" : "ru") as Lang
     $: tr = (ru: string, en: string) => (lang === "ru" ? ru : en)
@@ -45,10 +48,10 @@
                 Object.values(c.phrases || {}).flat().some(p => p.toLowerCase().includes(q))
         })
 
-    function flash(msg: string) {
+    function flash(msg: string, ms = 3000) {
         status = msg
         if (statusTimer) clearTimeout(statusTimer)
-        statusTimer = setTimeout(() => (status = ""), 3000)
+        statusTimer = setTimeout(() => (status = ""), ms)
     }
 
     async function refresh() {
@@ -229,6 +232,49 @@
         if (editing) run(editing.pack, e.detail)
     }
 
+    // ### browser extension (needed for web steps)
+    let showExtension = false
+    async function openExtensionFolder() {
+        try {
+            showInExplorer(await invoke<string>("browser_extension_dir"))
+        } catch (e) {
+            error = String(e)
+        }
+    }
+
+    async function openCommandsFolder() {
+        try {
+            await invoke<string>("open_user_commands_dir")
+        } catch (e) {
+            error = String(e)
+        }
+    }
+
+    // ### import from Laitis (the user's own Save.json)
+    let importing = false
+    async function importLaitis() {
+        const file = await openFileDialog({
+            title: tr("Файл команд Laitis (Save.json)", "Laitis commands file (Save.json)"),
+            multiple: false,
+            directory: false,
+            filters: [{ name: "Save.json", extensions: ["json"] }],
+        })
+        if (!file || Array.isArray(file)) return
+        importing = true
+        try {
+            const r = await invoke<{ packs: number; commands: number; steps: number; unsupported: number }>("import_laitis", { path: file })
+            error = ""
+            flash(tr(
+                `Импортировано: ${r.packs} пакетов, ${r.commands} команд. Не перенесено действий: ${r.unsupported} (оставлены комментариями)`,
+                `Imported ${r.packs} packs, ${r.commands} commands. Actions not converted: ${r.unsupported} (kept as comments)`,
+            ), 12000)
+        } catch (e) {
+            error = String(e)
+        }
+        importing = false
+        await refresh()
+    }
+
     // ### helpers
     function title(c: JCommand): string {
         return c.description || (c.phrases?.[lang] || [])[0] || (c.phrases?.ru || c.phrases?.en || [])[0] || c.id
@@ -264,8 +310,7 @@
         try {
             await win.setResizable(true)
             await win.setMinSize(new LogicalSize(900, 600))
-            await win.setSize(new LogicalSize(1180, 780))
-            await win.center()
+            await invoke("fit_window", { width: 1180 })
         } catch (e) {
             console.warn("window resize failed", e)
         }
@@ -273,9 +318,8 @@
     async function restore() {
         try {
             await win.setMinSize(null)
-            await win.setSize(new LogicalSize(550, 800))
+            await invoke("fit_window", { width: 550 })
             await win.setResizable(false)
-            await win.center()
         } catch (e) {
             console.warn("window restore failed", e)
         }
@@ -385,6 +429,26 @@
                         </li>
                     {/each}
                 </ul>
+                <button class="ext-toggle" title="%APPDATA%\io.github.mynameiswar.jarvis\commands" on:click={openCommandsFolder}>
+                    📁 {tr("Открыть папку команд", "Open commands folder")}
+                </button>
+                <button class="ext-toggle" disabled={importing} title={tr("Save.json лежит в %LOCALAPPDATA%\\Laitis. Пакеты «Laitis - …» при повторном импорте заменяются.", "Save.json is in %LOCALAPPDATA%\\Laitis. “Laitis - …” packs are replaced when you import again.")} on:click={importLaitis}>
+                    📥 {importing ? tr("Импорт…", "Importing…") : tr("Импорт из Laitis", "Import from Laitis")}
+                </button>
+                <button class="ext-toggle" on:click={() => (showExtension = !showExtension)}>
+                    🧩 {tr("Расширение для браузера", "Browser extension")}
+                </button>
+                {#if showExtension}
+                    <div class="ext">
+                        <p>{tr("Нужно для веб-действий и условий «Если открыт сайт». Работает в Chrome, Edge, Яндекс Браузере и Opera.", "Needed for web steps and “If website is open”. Works in Chrome, Edge, Yandex Browser and Opera.")}</p>
+                        <ol>
+                            <li>{tr("Откройте страницу расширений: chrome://extensions или edge://extensions.", "Open chrome://extensions or edge://extensions.")}</li>
+                            <li>{tr("Включите «Режим разработчика».", "Turn on “Developer mode”.")}</li>
+                            <li>{tr("Нажмите «Загрузить распакованное» и выберите папку browser-extension.", "Click “Load unpacked” and pick the browser-extension folder.")}</li>
+                        </ol>
+                        <button on:click={openExtensionFolder}>{tr("Показать папку", "Show folder")}</button>
+                    </div>
+                {/if}
                 <p class="hint">
                     {tr(
                         "Встроенные пакеты можно менять: ваша копия сохранится отдельно, исходник можно вернуть кнопкой ↺.",
@@ -579,6 +643,17 @@
         &.primary { background: rgba(82, 254, 254, 0.15); border-color: rgba(82, 254, 254, 0.4); }
         &.icon { padding: 2px 6px; background: none; border-color: transparent; }
         &.icon:hover { border-color: $line; }
+    }
+
+    .ext-toggle { margin-top: 8px; text-align: left; }
+    .ext {
+        font-size: 12px;
+        margin-top: 6px;
+        padding: 8px;
+        border: 1px solid $line;
+        border-radius: 4px;
+        p { margin: 0 0 6px; opacity: 0.8; }
+        ol { margin: 0 0 8px; padding-left: 18px; opacity: 0.8; }
     }
 
     .hint, .empty, .muted { font-size: 12px; opacity: 0.55; }

@@ -3,13 +3,17 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use once_cell::sync::{Lazy, OnceCell};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 
+use serde_json::json;
+
+use super::browser;
 use super::steps::{self, ClickKind, CompareOp, HttpMethod, MouseButton, Node, Step};
 use super::{JCommand, SlotValue};
 use crate::i18n;
@@ -34,6 +38,69 @@ pub fn set_phrase_handler(f: impl Fn(String) + Send + Sync + 'static) {
 /// Called by the app: how to reload commands after a pack was toggled.
 pub fn set_reload_handler(f: impl Fn() + Send + Sync + 'static) {
     let _ = RELOAD_HANDLER.set(Arc::new(f));
+}
+
+// ### INTERACTIVE STEPS
+//
+// `wait_phrase` and `aim_cursor` need the next recognized phrase. Such commands run in
+// their own thread (see `run_detached`) and the app keeps listening while `needs_voice()`.
+
+static INTERACTIVE: AtomicUsize = AtomicUsize::new(0);
+static PHRASE_WAITER: Lazy<Mutex<Option<mpsc::Sender<String>>>> = Lazy::new(|| Mutex::new(None));
+
+/// True while a running command expects more speech.
+pub fn needs_voice() -> bool {
+    INTERACTIVE.load(Ordering::SeqCst) > 0
+}
+
+/// Give a recognized phrase to a command waiting for it. Returns false when nobody waits.
+pub fn offer_phrase(text: &str) -> bool {
+    match PHRASE_WAITER.lock().take() {
+        Some(tx) => tx.send(text.to_string()).is_ok(),
+        None => false,
+    }
+}
+
+/// Block until the next phrase (or timeout).
+pub fn wait_phrase(timeout: Duration) -> Option<String> {
+    let (tx, rx) = mpsc::channel();
+    *PHRASE_WAITER.lock() = Some(tx);
+    let got = rx.recv_timeout(timeout).ok();
+    PHRASE_WAITER.lock().take();
+    got
+}
+
+/// Commands with interactive steps must not block the audio loop.
+pub fn is_interactive(cmd: &JCommand) -> bool {
+    cmd.steps.iter().any(|s| matches!(s, Step::WaitPhrase { .. } | Step::AimCursor))
+}
+
+/// Run an interactive command in a background thread. Errors are logged and reported over IPC.
+pub fn run_detached(
+    cmd_path: PathBuf,
+    cmd: JCommand,
+    phrase: Option<String>,
+    slots: Option<HashMap<String, SlotValue>>,
+) -> Result<bool, String> {
+    // validate now so that block errors are reported to the caller
+    steps::parse_blocks(&cmd.steps).map_err(|e| format!("{}: {}", cmd.id, e))?;
+    INTERACTIVE.fetch_add(1, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let result = run(&cmd_path, &cmd, phrase.as_deref(), slots.as_ref());
+        INTERACTIVE.fetch_sub(1, Ordering::SeqCst);
+        if let Err(e) = result {
+            error!("Command '{}' failed: {}", cmd.id, e);
+            #[cfg(feature = "jarvis_app")]
+            crate::ipc::send(crate::ipc::IpcEvent::Error { message: format!("{}: {}", cmd.id, e) });
+        }
+    });
+    // keep listening: the command will ask for phrases
+    Ok(true)
+}
+
+/// Read text aloud with the Windows voice (blocks until done).
+pub fn speak(text: &str) -> Result<(), String> {
+    crate::audio::while_speaking(|| platform::say(text))
 }
 
 pub fn get_var(name: &str) -> Option<String> {
@@ -186,10 +253,24 @@ fn check(cond: &Step, ctx: &Ctx) -> Result<bool, String> {
             }))
         }
         Step::IfVar { name, op, value } | Step::WhileVar { name, op, value } => {
-            let left = ctx.lookup(name).unwrap_or_default();
+            // accept both "имя" and "{имя}"
+            let left = ctx.lookup(name.trim().trim_start_matches('{').trim_end_matches('}').trim()).unwrap_or_default();
             Ok(compare(&left, op, &ctx.fill(value)))
         }
-        Step::IfSiteOpen { .. } | Step::IfSiteSelection => Err(not_yet(cond)),
+        Step::IfSiteOpen { sites } => {
+            let state = browser::request("state", json!({}))?;
+            let url = state["url"].as_str().unwrap_or("").to_lowercase();
+            Ok(sites.iter().any(|s| {
+                let s = ctx.fill(s).trim().to_lowercase();
+                !s.is_empty() && url.contains(&s)
+            }))
+        }
+        Step::IfSiteSelection => {
+            let state = browser::request("state", json!({}))?;
+            let selection = state["selection"].as_str().unwrap_or("").trim().to_string();
+            set_var("выделение", &selection);
+            Ok(!selection.is_empty())
+        }
         other => Err(format!("`{}` is not a condition", steps::step_name(other))),
     }
 }
@@ -199,18 +280,16 @@ fn process_matches(process: &str, wanted: &str) -> bool {
     !wanted.trim().is_empty() && strip(process) == strip(wanted)
 }
 
-fn not_yet(step: &Step) -> String {
-    format!("`{}` is not supported in this version yet", steps::step_name(step))
-}
-
 fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
+    info!("  step `{}`", steps::step_name(step));
     debug!("step: {:?}", step);
     match step {
         Step::Break => return Ok(Flow::Break),
         Step::Comment { .. } => {}
 
         Step::Open { target, args } => {
-            let target = resolve_local(ctx.cmd_path, &ctx.fill(target));
+            let target = ctx.fill(target);
+            let target = if looks_like_site(&target) { as_url(&target) } else { resolve_local(ctx.cmd_path, &target) };
             let args: Vec<String> = args.iter().map(|a| ctx.fill(a)).collect();
             platform::open(&target, &args).map_err(|e| format!("open {}: {}", target, e))?;
         }
@@ -237,7 +316,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
 
         Step::Bat { script, wait } => platform::run_bat(&ctx.fill(script), *wait)?,
-        Step::Say { text } => platform::say(&ctx.fill(text))?,
+        Step::Say { text } => speak(&ctx.fill(text))?,
         Step::Play { sound } => {
             let sound = ctx.fill(sound);
             let as_path = resolve_local(ctx.cmd_path, &sound);
@@ -284,16 +363,61 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             platform::notify(&title, &ctx.fill(text));
         }
 
-        Step::Keys { combo } => input::keys(&ctx.fill(combo))?,
+        Step::AskAi { prompt, save_to, say } => {
+            let answer = crate::ai::ask(&ctx.fill(prompt))?;
+            ctx.locals.remove(save_to);
+            set_var(save_to, &answer);
+            if *say {
+                speak(&crate::ai::for_speech(&answer))?;
+            }
+        }
+
+        Step::Keys { combo, mode } => input::keys(&ctx.fill(combo), mode)?,
         Step::MoveCursor { x, y, relative } => input::move_cursor(*x, *y, *relative)?,
         Step::Mouse { button, kind } => input::mouse(button, kind)?,
         Step::Scroll { amount, horizontal } => input::scroll(*amount, *horizontal)?,
         Step::TypeText { text } => input::type_text(&ctx.fill(text))?,
 
-        Step::WaitPhrase { .. } | Step::AimCursor | Step::HoverElement { .. }
-        | Step::WebOpen { .. } | Step::WebJs { .. } | Step::WebClick { .. } | Step::WebFocus { .. }
-        | Step::WebSelect { .. } | Step::WebOpenSelect { .. } | Step::WebGetText { .. }
-        | Step::WebPopup { .. } | Step::WebFetchText { .. } => return Err(not_yet(step)),
+        Step::WaitPhrase { save_to, timeout_ms } => {
+            let heard = wait_phrase(Duration::from_millis(*timeout_ms)).unwrap_or_default();
+            ctx.locals.remove(save_to);
+            set_var(save_to, &heard);
+        }
+        Step::AimCursor => super::aim::run(|t| wait_phrase(t))?,
+        Step::HoverElement { name } => super::uia::hover(&ctx.fill(name))?,
+
+        Step::WebOpen { url } => {
+            let url = as_url(&ctx.fill(url));
+            if browser::request("open", json!({ "url": url })).is_err() {
+                platform::open(&url, &[]).map_err(|e| format!("open {}: {}", url, e))?;
+            }
+        }
+        Step::WebPopup { url } => {
+            let url = as_url(&ctx.fill(url));
+            if browser::request("popup", json!({ "url": url })).is_err() {
+                platform::open_popup(&url)?;
+            }
+        }
+        Step::WebJs { code } => {
+            let out = browser::request("js", json!({ "code": ctx.fill(code) }))?;
+            set_var("результат", &value_text(&out));
+        }
+        Step::WebClick { selector } => { browser::request("click", json!({ "selector": ctx.fill(selector) }))?; }
+        Step::WebFocus { selector } => { browser::request("focus", json!({ "selector": ctx.fill(selector) }))?; }
+        Step::WebOpenSelect { selector } => { browser::request("open_select", json!({ "selector": ctx.fill(selector) }))?; }
+        Step::WebSelect { selector, value } => {
+            browser::request("select", json!({ "selector": ctx.fill(selector), "value": ctx.fill(value) }))?;
+        }
+        Step::WebGetText { selector, save_to } => {
+            let out = browser::request("get_text", json!({ "selector": ctx.fill(selector) }))?;
+            ctx.locals.remove(save_to);
+            set_var(save_to, &value_text(&out));
+        }
+        Step::WebFetchText { url, selector, save_to, max_chars } => {
+            let text = browser::fetch_text(&as_url(&ctx.fill(url)), &ctx.fill(selector), *max_chars)?;
+            ctx.locals.remove(save_to);
+            set_var(save_to, &text);
+        }
 
         // blocks never reach here: parse_blocks turns them into nodes
         Step::IfAppActive { .. } | Step::IfAppRunning { .. } | Step::IfSiteOpen { .. }
@@ -303,6 +427,39 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
     }
     Ok(Flow::Next)
+}
+
+/// "youtube.com" or "www.site.ru/page": a web address typed without https://
+fn looks_like_site(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) || t.contains('\\') || t.contains(':') {
+        return false;
+    }
+    let host = t.split('/').next().unwrap_or("");
+    let Some((name, tld)) = host.rsplit_once('.') else { return false };
+    const FILE_TYPES: [&str; 12] = ["exe", "bat", "cmd", "lnk", "msi", "txt", "ahk", "ps1", "lua", "png", "jpg", "mp3"];
+    !name.is_empty()
+        && (2..=6).contains(&tld.len())
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        && !FILE_TYPES.contains(&tld.to_ascii_lowercase().as_str())
+}
+
+/// Add https:// to addresses typed without a scheme.
+fn as_url(text: &str) -> String {
+    let t = text.trim();
+    if t.contains("://") || t.starts_with("mailto:") || !looks_like_site(t) {
+        t.to_string()
+    } else {
+        format!("https://{}", t)
+    }
+}
+
+fn value_text(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    }
 }
 
 /// Paths without a folder are looked up next to command.toml first.
@@ -315,7 +472,7 @@ fn resolve_local(cmd_path: &Path, target: &str) -> String {
     }
 }
 
-mod input {
+pub(crate) mod input {
     use super::{ClickKind, MouseButton};
     use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 
@@ -358,23 +515,89 @@ mod input {
                     _ => return Err(format!("unknown key `{}`", name)),
                 }
             }
-            s if s.chars().count() == 1 => Key::Unicode(s.chars().next().unwrap()),
+            "insert" | "ins" => Key::Other(0x2D),
+            "capslock" => Key::CapsLock,
+            "menu" | "apps" | "contextmenu" => Key::Other(0x5D),
+            "pause" => Key::Other(0x13),
+            "scrolllock" => Key::Other(0x91),
+            "numlock" => Key::Other(0x90),
+            "stop" | "mediastop" => Key::Other(0xB2),
+            n if n.starts_with("num") && n.len() == 4 && n.as_bytes()[3].is_ascii_digit() => {
+                Key::Other(0x60 + (n.as_bytes()[3] - b'0') as u32)
+            }
+            "num*" | "multiply" => Key::Other(0x6A),
+            "num+" | "add" => Key::Other(0x6B),
+            "num-" | "subtract" => Key::Other(0x6D),
+            "num." | "decimal" => Key::Other(0x6E),
+            "num/" | "divide" => Key::Other(0x6F),
+            "plus" => Key::Other(0xBB),
+            "comma" => Key::Other(0xBC),
+            s if s.chars().count() == 1 => {
+                let c = s.chars().next().unwrap();
+                match virtual_key(c) {
+                    Some(vk) => Key::Other(vk),
+                    None => Key::Unicode(c),
+                }
+            }
             _ => return Err(format!("unknown key `{}`", name)),
         };
         Ok(key)
     }
 
-    pub fn keys(combo: &str) -> Result<(), String> {
-        let keys: Vec<Key> = combo.split('+').map(parse_key).collect::<Result<_, _>>()?;
-        if keys.is_empty() {
-            return Err("empty key combination".into());
+    /// Windows virtual-key code for a key on the main block, so that shortcuts like
+    /// ctrl+w work in any keyboard layout (typing the letter as text does not trigger shortcuts).
+    /// Russian letters map to the same physical keys as on a ЙЦУКЕН keyboard.
+    fn virtual_key(c: char) -> Option<u32> {
+        if !cfg!(windows) {
+            return None;
         }
+        const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+        const EN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+        let c = match RU.chars().position(|r| r == c) {
+            Some(i) => EN.chars().nth(i)?,
+            None => c,
+        };
+        let vk = match c {
+            'a'..='z' => c.to_ascii_uppercase() as u32,
+            '0'..='9' => c as u32,
+            ';' => 0xBA,
+            '=' => 0xBB,
+            ',' => 0xBC,
+            '-' => 0xBD,
+            '.' => 0xBE,
+            '/' => 0xBF,
+            '`' => 0xC0,
+            '[' => 0xDB,
+            '\\' => 0xDC,
+            ']' => 0xDD,
+            '\'' => 0xDE,
+            _ => return None,
+        };
+        Some(vk)
+    }
+
+    pub fn keys(combo: &str, mode: &str) -> Result<(), String> {
         let mut e = enigo()?;
-        for k in &keys {
-            e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+        let mut first = true;
+        for part in combo.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let keys: Vec<Key> = part.split('+').map(parse_key).collect::<Result<_, _>>()?;
+            if !first {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            first = false;
+            if mode != "up" {
+                for k in &keys {
+                    e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+                }
+            }
+            if mode != "down" {
+                for k in keys.iter().rev() {
+                    e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+                }
+            }
         }
-        for k in keys.iter().rev() {
-            e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+        if first {
+            return Err("empty key combination".into());
         }
         Ok(())
     }
@@ -446,8 +669,13 @@ mod platform {
     pub fn open(target: &str, args: &[String]) -> std::io::Result<()> {
         #[cfg(windows)]
         {
-            // `start` resolves programs from PATH/App Paths, files, folders and URLs
-            Command::new("cmd").args(["/C", "start", ""]).arg(target).args(args).spawn()?;
+            if target.contains("://") && args.is_empty() {
+                // cmd would split URLs at `&`
+                Command::new("rundll32").args(["url.dll,FileProtocolHandler", target]).spawn()?;
+            } else {
+                // `start` resolves programs from PATH/App Paths, files, folders and URLs
+                Command::new("cmd").args(["/C", "start", ""]).arg(target).args(args).spawn()?;
+            }
         }
         #[cfg(target_os = "macos")]
         {
@@ -462,6 +690,27 @@ mod platform {
             }
         }
         Ok(())
+    }
+
+    /// A small browser window without tabs (Edge app mode), or a normal tab as a fallback.
+    pub fn open_popup(url: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let candidates = ["ProgramFiles(x86)", "ProgramFiles"].iter()
+                .filter_map(|v| std::env::var(v).ok())
+                .map(|dir| PathBuf::from(dir).join(r"Microsoft\Edge\Application\msedge.exe"));
+            for edge in candidates {
+                if edge.is_file() {
+                    return Command::new(edge)
+                        .arg(format!("--app={}", url))
+                        .arg("--window-size=900,700")
+                        .spawn()
+                        .map(|_| ())
+                        .map_err(|e| format!("msedge: {}", e));
+                }
+            }
+        }
+        open(url, &[]).map_err(|e| format!("open {}: {}", url, e))
     }
 
     pub fn close(process: &str) -> Result<(), String> {
@@ -622,6 +871,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recognizes_sites_without_scheme() {
+        assert_eq!(as_url("youtube.com"), "https://youtube.com");
+        assert_eq!(as_url("www.youtube.com/feed"), "https://www.youtube.com/feed");
+        assert_eq!(as_url("https://vk.com"), "https://vk.com");
+        assert_eq!(as_url("notepad"), "notepad");
+        assert_eq!(as_url("setup.exe"), "setup.exe");
+        assert_eq!(as_url(r"C:\Games\game.exe"), r"C:\Games\game.exe");
+    }
+
+    #[test]
     fn compares_values() {
         assert!(compare("Привет", &CompareOp::Eq, "привет "));
         assert!(compare("10", &CompareOp::Gt, "9,5"));
@@ -674,11 +933,5 @@ mod tests {
         ]"#);
         run(Path::new("."), &c, None, None).unwrap();
         assert_eq!(get_var("t_stop").as_deref(), Some("before"));
-    }
-
-    #[test]
-    fn unsupported_steps_report_an_error() {
-        let c = cmd(r#"steps = [{ do = "web_click", selector = "button" }]"#);
-        assert!(run(Path::new("."), &c, None, None).unwrap_err().contains("not supported"));
     }
 }

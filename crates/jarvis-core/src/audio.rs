@@ -1,13 +1,64 @@
 mod kira;
 mod rodio;
 
-use once_cell::sync::OnceCell;
+use once_cell::sync::{Lazy, OnceCell};
+use parking_lot::Mutex;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::config::structs::AudioType;
 use crate::{config, DB, SOUND_DIR};
 
 static AUDIO_TYPE: OnceCell<AudioType> = OnceCell::new();
+
+// ### "IS THE ASSISTANT TALKING?"
+//
+// The microphone hears the speakers. While a reply sound or text-to-speech is playing,
+// the listening loop ignores the microphone so Jarvis does not recognize its own voice.
+
+static SPEAKING_UNTIL: Lazy<Mutex<Instant>> = Lazy::new(|| Mutex::new(Instant::now()));
+static SPEAKING_OPEN: AtomicUsize = AtomicUsize::new(0);
+/// echo/room tail after a sound ends
+const SPEECH_TAIL: Duration = Duration::from_millis(250);
+
+pub fn is_speaking() -> bool {
+    SPEAKING_OPEN.load(Ordering::SeqCst) > 0 || Instant::now() < *SPEAKING_UNTIL.lock()
+}
+
+fn mark_speaking_for(d: Duration) {
+    let until = Instant::now() + d + SPEECH_TAIL;
+    let mut cur = SPEAKING_UNTIL.lock();
+    if until > *cur {
+        *cur = until;
+    }
+}
+
+/// Mark the assistant as talking while `f` runs (for text-to-speech of unknown length).
+pub fn while_speaking<T>(f: impl FnOnce() -> T) -> T {
+    SPEAKING_OPEN.fetch_add(1, Ordering::SeqCst);
+    let out = f();
+    SPEAKING_OPEN.fetch_sub(1, Ordering::SeqCst);
+    mark_speaking_for(Duration::ZERO);
+    out
+}
+
+/// Length of a PCM WAV file from its header; other formats get a safe guess.
+fn sound_duration(path: &PathBuf) -> Duration {
+    use std::io::Read;
+    let guess = Duration::from_millis(1500);
+    let Ok(mut f) = std::fs::File::open(path) else { return guess };
+    let mut header = [0u8; 44];
+    if f.read_exact(&mut header).is_err() || &header[0..4] != b"RIFF" || &header[8..12] != b"WAVE" {
+        return guess;
+    }
+    let byte_rate = u32::from_le_bytes([header[28], header[29], header[30], header[31]]) as u64;
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0).saturating_sub(44);
+    if byte_rate == 0 {
+        return guess;
+    }
+    Duration::from_millis(size * 1000 / byte_rate).min(Duration::from_secs(30))
+}
 
 pub fn init() -> Result<(), ()> {
     if AUDIO_TYPE.get().is_some() {
@@ -65,6 +116,7 @@ pub fn play_sound(filename: &PathBuf) {
     };
     
     info!("Playing {}", filename.display());
+    mark_speaking_for(sound_duration(filename));
 
     match audio_type {
         AudioType::Rodio => {

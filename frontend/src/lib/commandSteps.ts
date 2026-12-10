@@ -4,7 +4,7 @@
 export type Lang = "ru" | "en"
 export type L10n = { ru: string; en: string }
 
-export type FieldType = "text" | "textarea" | "number" | "bool" | "select" | "list" | "optbool"
+export type FieldType = "text" | "textarea" | "number" | "bool" | "select" | "list" | "optbool" | "hotkey"
 
 export interface StepField {
     key: string
@@ -75,6 +75,23 @@ function hint(l: L10n): L10n {
     return { ru: l.ru + PLACEHOLDER_HINT.ru, en: l.en + PLACEHOLDER_HINT.en }
 }
 
+const EXT_RU = " Нужно расширение браузера Jarvis."
+const EXT_EN = " Needs the Jarvis browser extension."
+const SEL_RU = " Селектор CSS: #id, .class, button[name=go] (правый клик → «Просмотреть код» → «Копировать селектор»)."
+const SEL_EN = " CSS selector: #id, .class, button[name=go] (right click → Inspect → Copy selector)."
+const WEB_HELP: Record<string, { ru: string; en: string }> = {
+    default: { ru: "Действие на странице в браузере." + EXT_RU, en: "Acts on the page in the browser." + EXT_EN },
+    web_open: { ru: "Открывает ссылку в новой вкладке. Без расширения откроет браузер по умолчанию.", en: "Opens the link in a new tab. Without the extension uses the default browser." },
+    web_popup: { ru: "Открывает ссылку в небольшом отдельном окне без вкладок.", en: "Opens the link in a small separate window without tabs." },
+    web_js: { ru: "Выполняет JavaScript на активной вкладке; результат (return) попадает в переменную {результат}. Сайты со строгой политикой безопасности могут запретить это." + EXT_RU, en: "Runs JavaScript in the active tab; the returned value goes to {результат}. Sites with a strict security policy may block it." + EXT_EN },
+    web_click: { ru: "Нажимает на элемент страницы." + SEL_RU + EXT_RU, en: "Clicks an element on the page." + SEL_EN + EXT_EN },
+    web_focus: { ru: "Ставит курсор в поле или на элемент, после этого можно «Ввести текст»." + SEL_RU + EXT_RU, en: "Focuses a field or element, e.g. before “Type text”." + SEL_EN + EXT_EN },
+    web_select: { ru: "Выбирает пункт выпадающего списка по значению или тексту, либо вписывает значение в поле." + SEL_RU + EXT_RU, en: "Picks a dropdown option by value or text, or fills a field." + SEL_EN + EXT_EN },
+    web_open_select: { ru: "Раскрывает выпадающий список, календарь или выбор цвета." + SEL_RU + EXT_RU, en: "Opens a dropdown, date or color picker." + SEL_EN + EXT_EN },
+    web_get_text: { ru: "Сохраняет текст элемента в переменную, например чтобы потом «Сказать» его." + SEL_RU + EXT_RU, en: "Saves an element's text to a variable, e.g. to “Say” it later." + SEL_EN + EXT_EN },
+    web_fetch_text: { ru: "Скачивает страницу без браузера и сохраняет её текст в переменную. Селектор CSS выбирает часть страницы, без него берётся весь текст. Расширение не нужно, но страницы, которые строятся скриптами, могут прийти пустыми.", en: "Downloads the page without a browser and saves its text. A CSS selector picks a part, otherwise the whole text. No extension needed, but script-built pages may come back empty." },
+}
+
 export const STEPS: StepDef[] = [
     // ### CONDITIONS
     {
@@ -90,15 +107,15 @@ export const STEPS: StepDef[] = [
         fields: [f.apps], defaults: { apps: [] },
     },
     {
-        do: "if_site_open", group: "conditions", icon: "{", block: true, soon: true,
+        do: "if_site_open", group: "conditions", icon: "{", block: true,
         label: { ru: "Если открыт вебсайт", en: "If website is open" },
-        help: { ru: "Проверяет адрес активной вкладки браузера. Нужно расширение браузера Jarvis (появится в следующей версии).", en: "Checks the URL of the active browser tab. Needs the Jarvis browser extension (next version)." },
+        help: { ru: "Проверяет адрес активной вкладки браузера: достаточно части адреса, например youtube.com. Нужно расширение браузера Jarvis.", en: "Checks the URL of the active browser tab; a part like youtube.com is enough. Needs the Jarvis browser extension." },
         fields: [{ key: "sites", type: "list", label: { ru: "Сайты", en: "Sites" }, placeholder: "youtube.com/vk.com" }], defaults: { sites: [] },
     },
     {
-        do: "if_site_selection", group: "conditions", icon: "{", block: true, soon: true,
+        do: "if_site_selection", group: "conditions", icon: "{", block: true,
         label: { ru: "Если на сайте выделено", en: "If text is selected on site" },
-        help: { ru: "Выполняет блок, если на странице выделен текст. Нужно расширение браузера Jarvis (появится в следующей версии).", en: "Runs the block if text is selected on the page. Needs the Jarvis browser extension (next version)." },
+        help: { ru: "Выполняет блок, если на странице выделен текст. Сам текст попадает в переменную {выделение}. Нужно расширение браузера Jarvis.", en: "Runs the block if text is selected on the page; the text goes to the {выделение} variable. Needs the Jarvis browser extension." },
         fields: [], defaults: {},
     },
     {
@@ -216,9 +233,9 @@ export const STEPS: StepDef[] = [
         fields: [{ key: "ms", type: "number", label: { ru: "мс", en: "ms" } }], defaults: { ms: 1000 },
     },
     {
-        do: "wait_phrase", group: "utilities", icon: "⏭", soon: true,
+        do: "wait_phrase", group: "utilities", icon: "⏭",
         label: { ru: "Подождать следующую фразу", en: "Wait for next phrase" },
-        help: { ru: "Ждёт, пока вы скажете следующую фразу, и сохраняет её в переменную (появится в следующей версии).", en: "Waits for your next phrase and saves it to a variable (next version)." },
+        help: { ru: "Ждёт, пока вы скажете следующую фразу (без слова «Джарвис»), и сохраняет её в переменную. Если никто ничего не сказал, переменная будет пустой.", en: "Waits for your next phrase (no wake word needed) and saves it to a variable. Empty if nothing was said in time." },
         fields: [f.saveTo, { key: "timeout_ms", type: "number", label: { ru: "Ждать, мс", en: "Timeout, ms" } }],
         defaults: { save_to: "фраза", timeout_ms: 10000 },
     },
@@ -246,6 +263,20 @@ export const STEPS: StepDef[] = [
         defaults: { pack: "" },
     },
     {
+        do: "ask_ai", group: "utilities", icon: "✦",
+        label: { ru: "Спросить ИИ", en: "Ask AI" },
+        help: hint({
+            ru: "Отправляет вопрос в ChatGPT (или другой сервис из настроек) и сохраняет ответ в переменную. В вопрос можно вставлять переменные, например: «Переведи на английский: {текст}». Нужен ключ OpenAI в настройках.",
+            en: "Sends the question to ChatGPT (or the server from Settings) and saves the answer. Variables work inside, e.g. “Translate to Russian: {text}”. Needs an OpenAI key in Settings.",
+        }),
+        fields: [
+            { key: "prompt", type: "textarea", label: { ru: "Вопрос", en: "Question" }, placeholder: "{фраза}" },
+            f.saveTo,
+            { key: "say", type: "bool", label: { ru: "Сразу зачитать", en: "Read aloud" } },
+        ],
+        defaults: { prompt: "", save_to: "ответ", say: true },
+    },
+    {
         do: "notify", group: "utilities", icon: "🔔",
         label: { ru: "Уведомить", en: "Notify" },
         help: hint({ ru: "Показывает уведомление Windows.", en: "Shows a Windows notification." }),
@@ -266,13 +297,22 @@ export const STEPS: StepDef[] = [
     {
         do: "keys", group: "input", icon: "⌨",
         label: { ru: "Нажать сочетание клавиш", en: "Press key combination" },
-        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause." },
-        fields: [{ key: "combo", type: "text", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" }], defaults: { combo: "" },
+        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Несколько нажатий подряд через запятую: down,down,enter. Кнопка ⏺ записывает сочетание: нажмите её, потом нужные клавиши.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Several presses in a row are separated by commas: down,down,enter. The ⏺ button records a shortcut: click it, then press the keys." },
+        fields: [
+            { key: "combo", type: "hotkey", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" },
+            {
+                key: "mode", type: "select", label: { ru: "Как нажать", en: "How" }, options: [
+                    { value: "", label: { ru: "нажать и отпустить", en: "press and release" } },
+                    { value: "down", label: { ru: "зажать", en: "hold down" } },
+                    { value: "up", label: { ru: "отпустить", en: "release" } },
+                ],
+            },
+        ], defaults: { combo: "", mode: "" },
     },
     {
-        do: "aim_cursor", group: "input", icon: "🎯", soon: true,
+        do: "aim_cursor", group: "input", icon: "🎯",
         label: { ru: "Прицелить курсор", en: "Aim cursor" },
-        help: { ru: "Запускает интерактив: экран делится на квадраты, вы называете цифры, и курсор встаёт в нужную точку. Можно сказать «назад», «открыть» или «отмена» (появится в следующей версии).", en: "Starts an interactive grid: say digits to place the cursor. Say “back”, “open” or “cancel” (next version)." },
+        help: { ru: "Показывает сетку 3×3 с цифрами. Называйте цифры, например «пять» или «семь три», и курсор приближается к нужной точке. «Назад» отменяет шаг, «клик», «двойной» и «правый» нажимают, «готово» оставляет курсор, «отмена» возвращает его.", en: "Shows a numbered 3×3 grid. Say digits (“five”, “seven three”) to zoom in. “Back” undoes, “click”, “double” and “right” click, “done” keeps the cursor, “cancel” puts it back." },
         fields: [], defaults: {},
     },
     {
@@ -287,9 +327,9 @@ export const STEPS: StepDef[] = [
         defaults: { x: 0, y: 0, relative: false },
     },
     {
-        do: "hover_element", group: "input", icon: "🔍", soon: true,
+        do: "hover_element", group: "input", icon: "🔍",
         label: { ru: "Навести курсор на элемент", en: "Hover over element" },
-        help: { ru: "Находит кнопку или пункт меню в активном окне по названию и наводит на него курсор (появится в следующей версии).", en: "Finds a button or menu item in the active window by name and moves the cursor to it (next version)." },
+        help: { ru: "Находит кнопку, ссылку или пункт меню в активном окне по видимому названию и наводит на него курсор. Дальше можно добавить «Клик мышью».", en: "Finds a button, link or menu item in the active window by its visible name and moves the cursor there. Add “Mouse click” after it to press." },
         fields: [{ key: "name", type: "text", label: { ru: "Название", en: "Name" }, placeholder: "{название}" }], defaults: { name: "" },
     },
     {
@@ -340,9 +380,9 @@ export const STEPS: StepDef[] = [
         ["web_popup", "◳", "Открыть всплывающее окно", "Open popup", [f.url], { url: "" }],
         ["web_fetch_text", "⇲", "Получить текст по ссылке", "Get text from URL", [f.url, f.selector, f.saveTo], { url: "", selector: "", save_to: "текст" }],
     ] as [string, string, string, string, StepField[], Record<string, any>][]).map(([d, icon, ru, en, fields, defaults]) => ({
-        do: d, group: "web" as GroupId, icon, soon: true, fields, defaults,
+        do: d, group: "web" as GroupId, icon, fields, defaults,
         label: { ru, en },
-        help: { ru: "Действие на странице в браузере. Нужно расширение браузера Jarvis (появится в следующей версии).", en: "Acts on the page in the browser. Needs the Jarvis browser extension (next version)." },
+        help: WEB_HELP[d] || WEB_HELP.default,
     })),
 ]
 
@@ -399,4 +439,53 @@ export function stepSummary(step: Record<string, any>, lang: Lang): string {
         .filter(v => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0))
         .map(v => Array.isArray(v) ? v.join("/") : String(v))
     return values.length ? `${def.label[lang]}: ${values.join(", ")}` : def.label[lang]
+}
+
+// ### hotkey recording (KeyboardEvent.code -> names understood by the runner)
+const CODE_NAMES: Record<string, string> = {
+    Enter: "enter", NumpadEnter: "enter", Escape: "esc", Tab: "tab", Space: "space", Backspace: "backspace",
+    Delete: "delete", Insert: "insert", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+    CapsLock: "capslock", ContextMenu: "menu", Pause: "pause", ScrollLock: "scrolllock", NumLock: "numlock",
+    PrintScreen: "printscreen",
+    Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
+    Comma: "comma", Period: ".", Slash: "/", Backquote: "`", IntlBackslash: "\\",
+    NumpadMultiply: "multiply", NumpadAdd: "add", NumpadSubtract: "subtract", NumpadDecimal: "decimal", NumpadDivide: "divide",
+    MediaPlayPause: "playpause", MediaTrackNext: "next", MediaTrackPrevious: "prev", MediaStop: "stop",
+    AudioVolumeUp: "volumeup", AudioVolumeDown: "volumedown", AudioVolumeMute: "mute",
+}
+
+const MODIFIER_CODES: Record<string, string> = {
+    ControlLeft: "ctrl", ControlRight: "ctrl", ShiftLeft: "shift", ShiftRight: "shift",
+    AltLeft: "alt", AltRight: "alt", MetaLeft: "win", MetaRight: "win",
+}
+
+/** Name of the pressed key for the "keys" step, or "" for modifiers and unknown keys. */
+export function keyName(code: string): string {
+    if (MODIFIER_CODES[code]) return ""
+    if (CODE_NAMES[code]) return CODE_NAMES[code]
+    let m = /^Key([A-Z])$/.exec(code)
+    if (m) return m[1].toLowerCase()
+    m = /^Digit([0-9])$/.exec(code)
+    if (m) return m[1]
+    m = /^Numpad([0-9])$/.exec(code)
+    if (m) return "num" + m[1]
+    m = /^F([0-9]{1,2})$/.exec(code)
+    if (m) return "f" + m[1]
+    return ""
+}
+
+export function modifierName(code: string): string {
+    return MODIFIER_CODES[code] ?? ""
+}
+
+/** "ctrl+shift+t" from the modifiers held during the event and the main key. */
+export function comboOf(e: KeyboardEvent, main: string): string {
+    const parts: string[] = []
+    if (e.ctrlKey) parts.push("ctrl")
+    if (e.shiftKey) parts.push("shift")
+    if (e.altKey) parts.push("alt")
+    if (e.metaKey) parts.push("win")
+    if (main) parts.push(main)
+    return parts.join("+")
 }
