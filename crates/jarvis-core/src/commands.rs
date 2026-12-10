@@ -10,6 +10,7 @@ mod structs;
 pub use structs::*;
 
 pub mod steps;
+pub mod laitis;
 #[cfg(feature = "steps")]
 pub mod runner;
 #[cfg(feature = "steps")]
@@ -286,6 +287,19 @@ pub fn save_pack(name: &str, commands: &[JCommand]) -> Result<PathBuf, String> {
     let content = toml::to_string(&list).map_err(|e| e.to_string())?;
     fs::write(dir.join("command.toml"), content).map_err(|e| e.to_string())?;
     Ok(dir)
+}
+
+/// Import a Laitis Save.json: every collection becomes a user pack named "Laitis - <name>".
+/// Packs with the same name are replaced, so importing again updates them.
+pub fn import_laitis(file: &Path) -> Result<laitis::ImportStats, String> {
+    let bytes = fs::read(file).map_err(|e| format!("{}: {}", file.display(), e))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let (packs, stats) = laitis::convert(&text)?;
+    for pack in &packs {
+        save_pack(&pack.name, &pack.commands)?;
+        set_pack_enabled(&pack.name, pack.enabled)?;
+    }
+    Ok(stats)
 }
 
 /// Delete a user pack. For an edited bundled pack this restores the original.

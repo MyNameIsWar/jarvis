@@ -98,6 +98,12 @@ pub fn write_pack_file(pack: String, file: String, text: String) -> Result<(), S
     commands::write_pack_file(&pack, &file, &text).map(|_| ())
 }
 
+/// Import the user's Laitis Save.json as "Laitis - ..." packs.
+#[tauri::command]
+pub fn import_laitis(path: String) -> Result<commands::laitis::ImportStats, String> {
+    commands::import_laitis(std::path::Path::new(&path))
+}
+
 /// Open the folder with the user's command packs in Explorer (created if missing).
 #[tauri::command]
 pub fn open_user_commands_dir() -> Result<String, String> {

@@ -297,8 +297,17 @@ export const STEPS: StepDef[] = [
     {
         do: "keys", group: "input", icon: "⌨",
         label: { ru: "Нажать сочетание клавиш", en: "Press key combination" },
-        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause." },
-        fields: [{ key: "combo", type: "text", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" }], defaults: { combo: "" },
+        help: { ru: "Клавиши через «+»: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Несколько нажатий подряд через запятую: down,down,enter.", en: "Keys joined with “+”: ctrl+shift+esc, win+d, alt+f4, f5, enter, playpause. Several presses in a row are separated by commas: down,down,enter." },
+        fields: [
+            { key: "combo", type: "text", label: { ru: "Клавиши", en: "Keys" }, placeholder: "ctrl+c" },
+            {
+                key: "mode", type: "select", label: { ru: "Как нажать", en: "How" }, options: [
+                    { value: "", label: { ru: "нажать и отпустить", en: "press and release" } },
+                    { value: "down", label: { ru: "зажать", en: "hold down" } },
+                    { value: "up", label: { ru: "отпустить", en: "release" } },
+                ],
+            },
+        ], defaults: { combo: "", mode: "" },
     },
     {
         do: "aim_cursor", group: "input", icon: "🎯",

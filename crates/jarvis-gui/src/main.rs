@@ -103,6 +103,7 @@ fn main() {
             tauri_commands::validate_command_steps,
             tauri_commands::browser_extension_dir,
             tauri_commands::open_user_commands_dir,
+            tauri_commands::import_laitis,
             tauri_commands::command_to_toml,
             tauri_commands::command_from_toml,
             tauri_commands::read_pack_file,

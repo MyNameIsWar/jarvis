@@ -12,6 +12,7 @@
     import { currentLanguage, ipcConnected } from "@/stores"
     import { invoke } from "@tauri-apps/api/core"
     import { showInExplorer } from "@/functions"
+    import { open as openFileDialog } from "@tauri-apps/plugin-dialog"
 
     $: lang = ($currentLanguage === "en" ? "en" : "ru") as Lang
     $: tr = (ru: string, en: string) => (lang === "ru" ? ru : en)
@@ -47,10 +48,10 @@
                 Object.values(c.phrases || {}).flat().some(p => p.toLowerCase().includes(q))
         })
 
-    function flash(msg: string) {
+    function flash(msg: string, ms = 3000) {
         status = msg
         if (statusTimer) clearTimeout(statusTimer)
-        statusTimer = setTimeout(() => (status = ""), 3000)
+        statusTimer = setTimeout(() => (status = ""), ms)
     }
 
     async function refresh() {
@@ -249,6 +250,31 @@
         }
     }
 
+    // ### import from Laitis (the user's own Save.json)
+    let importing = false
+    async function importLaitis() {
+        const file = await openFileDialog({
+            title: tr("Файл команд Laitis (Save.json)", "Laitis commands file (Save.json)"),
+            multiple: false,
+            directory: false,
+            filters: [{ name: "Save.json", extensions: ["json"] }],
+        })
+        if (!file || Array.isArray(file)) return
+        importing = true
+        try {
+            const r = await invoke<{ packs: number; commands: number; steps: number; unsupported: number }>("import_laitis", { path: file })
+            error = ""
+            flash(tr(
+                `Импортировано: ${r.packs} пакетов, ${r.commands} команд. Не перенесено действий: ${r.unsupported} (оставлены комментариями)`,
+                `Imported ${r.packs} packs, ${r.commands} commands. Actions not converted: ${r.unsupported} (kept as comments)`,
+            ), 12000)
+        } catch (e) {
+            error = String(e)
+        }
+        importing = false
+        await refresh()
+    }
+
     // ### helpers
     function title(c: JCommand): string {
         return c.description || (c.phrases?.[lang] || [])[0] || (c.phrases?.ru || c.phrases?.en || [])[0] || c.id
@@ -407,6 +433,9 @@
                 </ul>
                 <button class="ext-toggle" title="%APPDATA%\io.github.mynameiswar.jarvis\commands" on:click={openCommandsFolder}>
                     📁 {tr("Открыть папку команд", "Open commands folder")}
+                </button>
+                <button class="ext-toggle" disabled={importing} title={tr("Save.json лежит в %LOCALAPPDATA%\\Laitis. Пакеты «Laitis - …» при повторном импорте заменяются.", "Save.json is in %LOCALAPPDATA%\\Laitis. “Laitis - …” packs are replaced when you import again.")} on:click={importLaitis}>
+                    📥 {importing ? tr("Импорт…", "Importing…") : tr("Импорт из Laitis", "Import from Laitis")}
                 </button>
                 <button class="ext-toggle" on:click={() => (showExtension = !showExtension)}>
                     🧩 {tr("Расширение для браузера", "Browser extension")}

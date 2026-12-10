@@ -371,7 +371,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             }
         }
 
-        Step::Keys { combo } => input::keys(&ctx.fill(combo))?,
+        Step::Keys { combo, mode } => input::keys(&ctx.fill(combo), mode)?,
         Step::MoveCursor { x, y, relative } => input::move_cursor(*x, *y, *relative)?,
         Step::Mouse { button, kind } => input::mouse(button, kind)?,
         Step::Scroll { amount, horizontal } => input::scroll(*amount, *horizontal)?,
@@ -520,17 +520,28 @@ pub(crate) mod input {
         Ok(key)
     }
 
-    pub fn keys(combo: &str) -> Result<(), String> {
-        let keys: Vec<Key> = combo.split('+').map(parse_key).collect::<Result<_, _>>()?;
-        if keys.is_empty() {
-            return Err("empty key combination".into());
-        }
+    pub fn keys(combo: &str, mode: &str) -> Result<(), String> {
         let mut e = enigo()?;
-        for k in &keys {
-            e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+        let mut first = true;
+        for part in combo.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let keys: Vec<Key> = part.split('+').map(parse_key).collect::<Result<_, _>>()?;
+            if !first {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
+            first = false;
+            if mode != "up" {
+                for k in &keys {
+                    e.key(*k, Direction::Press).map_err(|e| e.to_string())?;
+                }
+            }
+            if mode != "down" {
+                for k in keys.iter().rev() {
+                    e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+                }
+            }
         }
-        for k in keys.iter().rev() {
-            e.key(*k, Direction::Release).map_err(|e| e.to_string())?;
+        if first {
+            return Err("empty key combination".into());
         }
         Ok(())
     }
