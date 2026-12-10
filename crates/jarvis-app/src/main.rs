@@ -1,3 +1,6 @@
+// no console window in release builds: the live log opens from the GUI on demand
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use jarvis_core::slots;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +31,13 @@ mod tray;
 static SHOULD_STOP: AtomicBool = AtomicBool::new(false);
 
 fn main() -> Result<(), String> {
+    // started by a browser as the extension's native messaging host: only relay messages
+    // (nothing may be printed to stdout in this mode)
+    if let Some(origin) = commands::browser::native_origin_arg() {
+        commands::browser::native_relay(&origin);
+        return Ok(());
+    }
+
     // initialize directories
     config::init_dirs()?;
 
@@ -134,6 +144,32 @@ fn main() -> Result<(), String> {
     });
     let reload_rt = Arc::clone(&rt);
     commands::runner::set_reload_handler(move || reload_commands(&reload_rt));
+    commands::browser::start();
+    if let Some(dir) = APP_CONFIG_DIR.get().cloned() {
+        std::thread::spawn(move || {
+            if let Err(e) = commands::browser::register_native_host(&dir) {
+                warn!("Native messaging host was not registered: {}", e);
+            }
+        });
+    }
+
+    // pick up packs edited in the builder (or by hand) even when the GUI is not connected
+    let watch_rt = Arc::clone(&rt);
+    std::thread::spawn(move || {
+        let mut last = commands::user_files_fingerprint();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if should_stop() {
+                break;
+            }
+            let now = commands::user_files_fingerprint();
+            if now != last {
+                last = now;
+                info!("Command files changed on disk, reloading");
+                reload_commands(&watch_rt);
+            }
+        }
+    });
 
     let ipc_action_rt = Arc::clone(&rt);
     ipc::set_action_handler(move |action| {
@@ -157,6 +193,24 @@ fn main() -> Result<(), String> {
                 if let Err(e) = text_cmd_tx.send(text) {
                     error!("Failed to send text command to app: {}", e);
                 }
+            }
+            IpcAction::RunCommand { pack, command } => {
+                info!("Received test run of command '{}' from pack '{}'", command.id, pack);
+                let path = commands::scan_packs()
+                    .into_iter()
+                    .find(|p| p.name == pack)
+                    .map(|p| p.path)
+                    .unwrap_or_else(|| commands::bundled_dir().join(&pack));
+                std::thread::spawn(move || {
+                    match commands::execute_command(&path, &command, None, None) {
+                        Ok(_) => ipc::send(ipc::IpcEvent::CommandExecuted { id: command.id.clone(), success: true }),
+                        Err(e) => {
+                            error!("Test run of '{}' failed: {}", command.id, e);
+                            ipc::send(ipc::IpcEvent::CommandExecuted { id: command.id.clone(), success: false });
+                            ipc::send(ipc::IpcEvent::Error { message: e });
+                        }
+                    }
+                });
             }
             IpcAction::Ping => {
                 // handled internally by server

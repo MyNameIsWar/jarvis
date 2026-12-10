@@ -51,11 +51,21 @@ regex = { workspace = true, optional = true }
 
 enigo = { version = "0.6", optional = true }
 sysinfo = { workspace = true, optional = true }
+tungstenite = { version = "0.28", optional = true }
+scraper = { version = "0.23", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winrt-notification = { workspace = true, optional = true }
 windows-sys = { version = "0.61", optional = true, features = [
     "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+] }
+windows = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -71,5 +81,7 @@ jarvis_app = [
 intent = ["intent-classifier", "tokio", "fastembed"]
 lua = ["mlua", "reqwest", "winrt-notification"]
 # command builder runner ("steps" commands)
-steps = ["enigo", "sysinfo", "reqwest", "winrt-notification", "windows-sys"]
+# ChatGPT / OpenAI-compatible answers
+ai = ["reqwest"]
+steps = ["ai", "enigo", "sysinfo", "reqwest", "winrt-notification", "windows-sys", "windows", "tungstenite", "scraper"]
 lua_only = ["lua", "tokio"]

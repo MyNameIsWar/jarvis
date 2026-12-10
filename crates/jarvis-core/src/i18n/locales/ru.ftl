@@ -25,6 +25,7 @@ search-placeholder = Введите команду вручную или про�
 assistant-not-running = АССИСТЕНТ НЕ ЗАПУЩЕН
 assistant-offline-hint = Настроить его можно не запуская.
 btn-start = ЗАПУСТИТЬ
+btn-retry = ПОПРОБОВАТЬ СНОВА
 btn-starting = ЗАПУСК...
 
 # STATUS
@@ -44,7 +45,7 @@ stats-loading = Загрузка...
 # FOOTER
 footer-author = Автор проекта
 footer-telegram = Наш телеграм канал
-footer-github = Github репозиторий проекта
+footer-github = Форк проекта на GitHub
 footer-support = Поддержать проект на
 
 # SETTINGS
@@ -106,7 +107,15 @@ settings-models-hint = Поместите модели Vosk в папку resour
 
 # settings - openai
 settings-openai-key = Ключ OpenAI
-settings-openai-not-supported = В данный момент ChatGPT не поддерживается. Он будет добавлен в ближайших обновлениях.
+settings-openai-desc = Нужен для ответов ChatGPT и шага «Спросить ИИ». Ключ хранится только на этом компьютере. Получить ключ:
+settings-ai-fallback = Отвечать с помощью ИИ
+settings-ai-fallback-desc = Если фраза не подошла ни к одной команде, Джарвис спросит ИИ и зачитает ответ.
+settings-ai-model = Модель
+settings-ai-model-desc = Пусто — gpt-5.4-mini. Для другого сервиса укажите его модель, например llama3.1.
+settings-ai-base-url = Адрес сервера
+settings-ai-base-url-desc = Пусто — OpenAI. Подойдёт любой совместимый сервер: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Для локального сервера ключ не нужен.
+settings-ai-prompt = Инструкция для ИИ
+settings-ai-prompt-desc = Пусто — встроенная: отвечать кратко и без оформления, чтобы ответ было удобно слушать.
 
 # COMMANDS PAGE
 commands-title = Команды

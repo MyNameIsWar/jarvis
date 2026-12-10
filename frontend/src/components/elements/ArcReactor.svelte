@@ -1,5 +1,24 @@
 <script lang="ts">
+    import { onDestroy, onMount } from "svelte"
+    import { invoke } from "@tauri-apps/api/core"
     import { jarvisState } from "@/stores"
+    import { accentVars } from "@/lib/accent"
+
+    // follow the Windows accent color (re-read when the window gets focus)
+    let accentStyle = ""
+    async function loadAccent() {
+        try {
+            const hex = await invoke<string | null>("get_accent_color")
+            accentStyle = hex ? accentVars(hex) : ""
+        } catch {
+            accentStyle = ""
+        }
+    }
+    onMount(() => {
+        loadAccent()
+        window.addEventListener("focus", loadAccent)
+    })
+    onDestroy(() => window.removeEventListener("focus", loadAccent))
 
     $: stateClass = {
         'disconnected': 'disconnected',
@@ -9,7 +28,7 @@
     }[$jarvisState] || 'disconnected'
 </script>
 
-<div id="arc-reactor" class="reactor-container {stateClass} arc-white">
+<div id="arc-reactor" class="reactor-container {stateClass} arc-white" style={accentStyle}>
     <div class="reactor-container-inner circle abs-center">
         <ul class="marks">
             {#each Array(60) as _, i}

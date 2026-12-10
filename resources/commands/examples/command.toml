@@ -53,3 +53,39 @@ steps = [
         { do = "notify", text = "Решка / Tails" },
     { do = "end" },
 ]
+
+[[commands]]
+id = "examples_aim"
+type = "steps"
+phrases.ru = ["прицел", "наведи курсор"]
+phrases.en = ["aim cursor"]
+steps = [
+    { do = "aim_cursor" },
+]
+
+[[commands]]
+id = "examples_note"
+type = "steps"
+phrases.ru = ["запиши заметку"]
+phrases.en = ["take a note"]
+steps = [
+    { do = "say", text = "Слушаю" },
+    { do = "wait_phrase", save_to = "заметка", timeout_ms = 15000 },
+    { do = "if_var", name = "заметка", op = "not_empty" },
+        { do = "bat", script = "echo %date% %time% {заметка}>> \"%USERPROFILE%\\Desktop\\Заметки Jarvis.txt\"" },
+        { do = "notify", text = "{заметка}" },
+    { do = "else" },
+        { do = "say", text = "Ничего не услышал" },
+    { do = "end" },
+]
+
+[[commands]]
+id = "examples_youtube_pause"
+type = "steps"
+phrases.ru = ["пауза на ютубе"]
+phrases.en = ["pause youtube"]
+steps = [
+    { do = "if_site_open", sites = ["youtube.com"] },
+        { do = "web_js", code = "document.querySelector('video')?.paused ? document.querySelector('video').play() : document.querySelector('video')?.pause()" },
+    { do = "end" },
+]
