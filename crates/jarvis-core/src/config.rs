@@ -76,7 +76,7 @@ pub const DEFAULT_VOICE: &str = "jarvis-remaster";
 pub const SOUND_PATH: &str = "resources/sound"; // extended from SOUND_DIR (resources/sound)
 pub const VOICES_PATH: &str = "voices"; // extended from SOUND_PATH (resources/sound)
 
-pub const BUNDLE_IDENTIFIER: &str = "com.priler.jarvis";
+pub const BUNDLE_IDENTIFIER: &str = "io.github.mynameiswar.jarvis";
 pub const DB_FILE_NAME: &str = "app.db";
 pub const LOG_FILE_NAME: &str = "log.txt";
 pub const APP_VERSION: Option<&str> = option_env!("CARGO_PKG_VERSION");
@@ -165,6 +165,10 @@ pub const EMBEDDING_MIN_CONFIDENCE: f64 = 0.70;
 // AUDIO PROCESSING DEFAULTS
 pub const DEFAULT_NOISE_SUPPRESSION: NoiseSuppressionBackend = NoiseSuppressionBackend::None;
 pub const DEFAULT_GAIN_NORMALIZER: bool = false;
+
+// AI answers (OpenAI-compatible chat completions)
+pub const DEFAULT_AI_MODEL: &str = "gpt-5.4-mini";
+pub const DEFAULT_AI_BASE_URL: &str = "https://api.openai.com/v1";
 
 // VAD settings
 pub const VAD_ENERGY_THRESHOLD: f32 = 100.0;  // RMS threshold for energy-based VAD

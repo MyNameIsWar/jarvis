@@ -2,10 +2,52 @@
     import { goto } from "@roxi/routify"
     import { invoke } from "@tauri-apps/api/core"
     import { onMount } from "svelte"
+    import { ask } from "@tauri-apps/plugin-dialog"
     import { currentLanguage, setLanguage, translations, translate } from "@/stores"
     
     let appVersion = ""
     let commandsCount = 0
+
+    // ### updates from GitHub releases
+    type UpdateInfo = { current: string; latest: string; available: boolean; kind: string; url: string; size: number; notes: string; page: string }
+    let update: UpdateInfo | null = null
+    let updateState: "" | "checking" | "none" | "installing" | "error" = ""
+    let updateError = ""
+    $: ru = $currentLanguage !== "en"
+    const tr = (r: string, e: string) => (ru ? r : e)
+
+    async function checkUpdate(manual = false) {
+        if (updateState === "checking" || updateState === "installing") return
+        updateState = "checking"
+        try {
+            update = await invoke<UpdateInfo>("check_update")
+            updateState = update.available ? "" : manual ? "none" : ""
+        } catch (e) {
+            update = null
+            updateState = manual ? "error" : ""
+            updateError = String(e)
+        }
+        if (updateState === "none" || updateState === "error") setTimeout(() => (updateState = ""), 5000)
+    }
+
+    async function installUpdate() {
+        if (!update?.available) return
+        const mb = Math.max(1, Math.round(update.size / 1048576))
+        const ok = await ask(tr(
+            `Установить Jarvis ${update.latest}? Скачается ${mb} МБ, затем Jarvis закроется и перезапустится.`,
+            `Install Jarvis ${update.latest}? It downloads ${mb} MB, then Jarvis closes and restarts.`,
+        ), { title: "Jarvis", kind: "info" })
+        if (!ok) return
+        updateState = "installing"
+        try {
+            await invoke("install_update", { kind: update.kind, url: update.url })
+            // the update script closes Jarvis; if it was cancelled (e.g. at the UAC prompt) let the user retry
+            setTimeout(() => { if (updateState === "installing") updateState = "" }, 60000)
+        } catch (e) {
+            updateState = "error"
+            updateError = String(e)
+        }
+    }
 
     let selectedLang = "?"
     let langDropdownOpen = false
@@ -18,6 +60,7 @@
     onMount(async () => {
         try {
             appVersion = await invoke<string>("get_app_version")
+            checkUpdate()
             commandsCount = await invoke<number>("get_commands_count")
 
             // load saved language
@@ -60,7 +103,20 @@
             </a>
             <div class="logo-text">
                 <span class="logo-title"><a href="/" id="jarvis-logo">&nbsp;</a></span>
-                <span class="logo-version"><small>v</small>{appVersion} <span class="v-badge">BETA</span></span>
+                <span class="logo-version">
+                    <button class="version-btn" title={tr("Проверить обновления", "Check for updates")} on:click={() => checkUpdate(true)}><small>v</small>{appVersion}</button>
+                    {#if updateState === "installing"}
+                        <span class="v-badge">{tr("скачиваю…", "downloading…")}</span>
+                    {:else if updateState === "checking"}
+                        <span class="v-badge muted">…</span>
+                    {:else if updateState === "none"}
+                        <span class="v-badge muted">{tr("последняя версия", "up to date")}</span>
+                    {:else if updateState === "error"}
+                        <span class="v-badge muted" title={updateError}>{tr("нет связи", "offline")}</span>
+                    {:else if update?.available}
+                        <button class="v-badge update" title={update.notes} on:click={installUpdate}>⬆ {update.latest}</button>
+                    {/if}
+                </span>
             </div>
         </div>
     </div>
@@ -180,5 +236,23 @@
 
     .lang-name {
         font-weight: 500;
+    }
+    .version-btn {
+        background: none;
+        border: none;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+    }
+    .v-badge.muted {
+        opacity: 0.6;
+    }
+    button.v-badge.update {
+        cursor: pointer;
+        border: none;
+        font: inherit;
+        background: #2ecc71;
+        color: #062b14;
     }
 </style>

@@ -11,6 +11,7 @@ export const ipcConnected = writable(false)
 export const lastRecognizedText = writable("")
 export const lastExecutedCommand = writable("")
 export const lastError = writable("")
+export const lastAiAnswer = writable<{ question: string; text: string } | null>(null)
 
 // ### CONNECTION ###
 
@@ -33,26 +34,32 @@ export function disableIpc() {
 }
 
 export function connectIpc(port: number = 9712) {
-    if (ws?.readyState === WebSocket.OPEN) return
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+    manualDisconnect = false
 
-    ws = new WebSocket(`ws://127.0.0.1:${port}`)
+    const sock = new WebSocket(`ws://127.0.0.1:${port}`)
+    ws = sock
 
-    ws.onopen = () => {
+    sock.onopen = () => {
         ipcConnected.set(true)
         jarvisState.set("idle")
         console.log("[IPC] connected")
     }
 
-    ws.onclose = () => {
+    sock.onclose = () => {
+        if (ws !== sock) return  // an old socket closing after a reconnect
         ipcConnected.set(false)
+        jarvisState.set("disconnected")
+        ws = null
         console.log("[IPC] disconnected")
+        scheduleReconnect()
     }
 
-    ws.onerror = (err) => {
+    sock.onerror = (err) => {
         console.error("[IPC] error:", err)
     }
 
-    ws.onmessage = (event) => {
+    sock.onmessage = (event) => {
         try {
             const msg = JSON.parse(event.data)
             handleEvent(msg)
@@ -111,6 +118,10 @@ function handleEvent(data: any) {
 
         case "idle":
             jarvisState.set("idle")
+            break
+
+        case "ai_answer":
+            lastAiAnswer.set({ question: data.question || "", text: data.text || "" })
             break
 
         case "error":

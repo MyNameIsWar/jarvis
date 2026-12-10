@@ -84,6 +84,10 @@
     let gainNormalizerEnabled = false
     let apiKeyPicovoice = ""
     let apiKeyOpenai = ""
+    let aiModel = ""
+    let aiBaseUrl = ""
+    let aiFallback = true
+    let aiSystemPrompt = ""
 
     // subscribe to stores
     assistantVoice.subscribe(value => {
@@ -117,7 +121,11 @@
                 invoke("db_write", { key: "gain_normalizer", val: gainNormalizerEnabled.toString() }),
 
                 invoke("db_write", { key: "api_key__picovoice", val: apiKeyPicovoice }),
-                invoke("db_write", { key: "api_key__openai", val: apiKeyOpenai })
+                invoke("db_write", { key: "api_key__openai", val: apiKeyOpenai }),
+                invoke("db_write", { key: "ai_model", val: aiModel }),
+                invoke("db_write", { key: "ai_base_url", val: aiBaseUrl }),
+                invoke("db_write", { key: "ai_fallback", val: aiFallback.toString() }),
+                invoke("db_write", { key: "ai_system_prompt", val: aiSystemPrompt })
             ])
 
             // update shared store
@@ -187,7 +195,7 @@
             // load settings from db
             const [mic, wakeWord, intentReco, slotEngine, glinerModel, voskModel,
                    noiseSuppression, vad, gainNormalizer,
-                   pico, openai] = await Promise.all([
+                   pico, openai, model, baseUrl, fallback, systemPrompt] = await Promise.all([
                 invoke<string>("db_read", { key: "selected_microphone" }),
                 invoke<string>("db_read", { key: "selected_wake_word_engine" }),
                 invoke<string>("db_read", { key: "selected_intent_recognition_engine" }),
@@ -200,7 +208,11 @@
                 invoke<string>("db_read", { key: "gain_normalizer" }),
 
                 invoke<string>("db_read", { key: "api_key__picovoice" }),
-                invoke<string>("db_read", { key: "api_key__openai" })
+                invoke<string>("db_read", { key: "api_key__openai" }),
+                invoke<string>("db_read", { key: "ai_model" }),
+                invoke<string>("db_read", { key: "ai_base_url" }),
+                invoke<string>("db_read", { key: "ai_fallback" }),
+                invoke<string>("db_read", { key: "ai_system_prompt" })
             ])
 
             selectedMicrophone = mic
@@ -214,6 +226,10 @@
             gainNormalizerEnabled = gainNormalizer === "true"
             apiKeyPicovoice = pico
             apiKeyOpenai = openai
+            aiModel = model || ""
+            aiBaseUrl = baseUrl || ""
+            aiFallback = fallback !== "false"
+            aiSystemPrompt = systemPrompt || ""
         } catch (err) {
             console.error("failed to load settings:", err)
         }
@@ -462,17 +478,53 @@
 
         <InputWrapper label={t('settings-openai-key')}>
             <Text size="sm" color="gray">
-                {t('settings-openai-not-supported')}
+                {t('settings-openai-desc')}
+                <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>
             </Text>
             <Space h="sm" />
             <Input
                 icon={Code}
-                placeholder={t('settings-openai-key')}
+                type="password"
+                placeholder="sk-..."
                 variant="filled"
                 autocomplete="off"
                 bind:value={apiKeyOpenai}
-                disabled
             />
+        </InputWrapper>
+
+        <Space h="md" />
+
+        <InputWrapper label={t('settings-ai-fallback')}>
+            <Text size="sm" color="gray">{t('settings-ai-fallback-desc')}</Text>
+            <Space h="xs" />
+            <Switch
+                label={aiFallback ? t('settings-enabled') : t('settings-disabled')}
+                bind:checked={aiFallback}
+            />
+        </InputWrapper>
+
+        <Space h="md" />
+
+        <InputWrapper label={t('settings-ai-model')}>
+            <Text size="sm" color="gray">{t('settings-ai-model-desc')}</Text>
+            <Space h="xs" />
+            <Input variant="filled" placeholder="gpt-5.4-mini" autocomplete="off" bind:value={aiModel} />
+        </InputWrapper>
+
+        <Space h="md" />
+
+        <InputWrapper label={t('settings-ai-base-url')}>
+            <Text size="sm" color="gray">{t('settings-ai-base-url-desc')}</Text>
+            <Space h="xs" />
+            <Input variant="filled" placeholder="https://api.openai.com/v1" autocomplete="off" bind:value={aiBaseUrl} />
+        </InputWrapper>
+
+        <Space h="md" />
+
+        <InputWrapper label={t('settings-ai-prompt')}>
+            <Text size="sm" color="gray">{t('settings-ai-prompt-desc')}</Text>
+            <Space h="xs" />
+            <textarea class="ai-prompt" rows="3" bind:value={aiSystemPrompt}></textarea>
         </InputWrapper>
     </Tabs.Tab>
 </Tabs>
@@ -615,4 +667,15 @@ $voice-max-visible: 3;
     color: rgba(255,255,255,0.4);
     font-style: italic;
 }
+    .ai-prompt {
+        width: 100%;
+        box-sizing: border-box;
+        background: rgba(0, 0, 0, 0.25);
+        color: inherit;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 4px;
+        padding: 6px 8px;
+        font: inherit;
+        resize: vertical;
+    }
 </style>
