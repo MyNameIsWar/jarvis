@@ -1,0 +1,6 @@
+# Pinned: ort-sys 2.0.0-rc.11 (via fastembed) panics in its build script with the
+# new target/build directory layout used by newer Cargo (seen on Rust 1.100).
+# Bump together with ort/fastembed.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]

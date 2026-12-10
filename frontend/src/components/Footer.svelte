@@ -1,23 +1,17 @@
 <script lang="ts">
     import { onMount } from "svelte"
     import { invoke } from "@tauri-apps/api/core"
-    import { appInfo, currentLanguage, translations, translate } from "@/stores"
+    import { appInfo, translations, translate } from "@/stores"
 
     $: t = (key: string) => translate($translations, key)
 
     let authorName = ""
-    let tgLink = ""
     let repoLink = ""
-    let boostyLink = ""
-    let patreonLink = ""
 
     const currentYear = new Date().getFullYear()
 
     appInfo.subscribe(info => {
-        tgLink = info.tgOfficialLink
         repoLink = info.repositoryLink
-        boostyLink = info.boostySupportLink
-        patreonLink = info.patreonSupportLink
     })
 
     onMount(async () => {
@@ -31,32 +25,11 @@
 
 <footer id="footer">
     <p>© {currentYear}. {t('footer-author')}: <b>{authorName}</b></p>
-    <p class="links">
-        {#if $currentLanguage === "ru" || $currentLanguage === "ua"}
-        <a href={tgLink} target="_blank" class="telegram-link">
-            <img src="/media/icons/telegram.webp" alt="Telegram" width="18px" />
-            &nbsp;<span>{t('footer-telegram')}</span>
-        </a>
-        &nbsp;
-        {/if}
+    <p class="links last">
         <a href={repoLink} target="_blank">
             <img src="/media/icons/github-logo.png" alt="GitHub" width="18px" />
             &nbsp;<span>{t('footer-github')}</span>
         </a>
-    </p>
-    <p class="links last">
-        {#if $currentLanguage === "ru"}
-        {t('footer-support')} <a href={boostyLink} target="_blank" class="telegram-link">
-            <img src="/media/icons/boosty.webp" alt="Boosty" width="18px" />
-            <span>Boosty</span>
-        </a>.
-        {/if}
-        {#if $currentLanguage === "ua" || $currentLanguage === "en"}
-        {t('footer-support')} <a href={patreonLink} target="_blank" class="telegram-link">
-            <img src="/media/icons/patreon.png" alt="Patreon" width="18px" />
-            <span>Patreon</span>
-        </a>.
-        {/if}
     </p>
 </footer>
 

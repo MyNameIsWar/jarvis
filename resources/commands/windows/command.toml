@@ -1,0 +1,172 @@
+[[commands]]
+id = "windows_roll_up_windows"
+type = "ahk"
+exe_path = "ahk/Roll up windows.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "сверни все окна",
+    "сверни окна",
+]
+phrases.en = [
+    "minimize all windows",
+    "minimize windows",
+    "show desktop",
+]
+
+[[commands]]
+id = "windows_empty_trash"
+type = "ahk"
+exe_path = "ahk/Empty trash.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "очисти корзину",
+    "почисти корзину",
+    "очистка корзины",
+]
+phrases.en = [
+    "empty trash",
+    "empty recycle bin",
+    "clear recycle bin",
+]
+
+[[commands]]
+id = "windows_task_manager_open"
+type = "ahk"
+exe_path = "ahk/Task manager open.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "запусти диспетчер задач",
+    "открой диспетчер задач",
+    "диспетчер задач",
+]
+phrases.en = [
+    "open task manager",
+    "launch task manager",
+    "task manager",
+]
+
+[[commands]]
+id = "windows_screenshot"
+type = "ahk"
+exe_path = "ahk/screenshot.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "сделай скриншот",
+    "сделай снимок экрана",
+    "сними экран",
+]
+phrases.en = [
+    "take a screenshot",
+    "screenshot",
+    "capture the screen",
+]
+
+[[commands]]
+id = "windows_blocking"
+type = "ahk"
+exe_path = "ahk/blocking.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+    "ok4",
+]
+phrases.ru = [
+    "заблокируй компьютер",
+    "заблокируй комп",
+]
+phrases.en = [
+    "lock computer",
+    "lock the computer",
+    "lock screen",
+]
+
+[[commands]]
+id = "windows_sleep"
+type = "ahk"
+exe_path = "ahk/sleep.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+    "ok4",
+]
+phrases.ru = [
+    "спящий режим",
+    "ждущий режим",
+    "иди поспи",
+]
+phrases.en = [
+    "sleep mode",
+    "go to sleep",
+    "put computer to sleep",
+]
+
+[[commands]]
+id = "windows_clipboard"
+type = "ahk"
+exe_path = "ahk/clipboard.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "открой буфер обмена",
+    "покажи буфер обмена",
+    "запусти буфер обмена",
+    "буфер обмена",
+]
+phrases.en = [
+    "open clipboard",
+    "show clipboard",
+    "clipboard",
+]
+
+[[commands]]
+id = "windows_set_language"
+type = "ahk"
+exe_path = "ahk/Set language.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+]
+phrases.ru = [
+    "смени раскладку",
+    "поменяй раскладку",
+    "смени язык",
+    "поменяй язык",
+    "переключи на русский",
+    "переключи на английский",
+    "смени раскладку на русскую",
+    "поменяй раскладку на русскую",
+    "поменяй раскладку на английскую",
+    "смени раскладку на английскую",
+    "смени язык на русский",
+    "поменяй язык на русский",
+    "смени язык на английский",
+    "поменяй язык на английский",
+]
+phrases.en = [
+    "switch keyboard layout",
+    "change keyboard layout",
+    "change language",
+    "switch language",
+]

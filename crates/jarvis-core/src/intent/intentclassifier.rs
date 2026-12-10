@@ -22,6 +22,10 @@ pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
     let current_hash = commands::commands_hash(&commands);
     
     let model = models::intent_classifier::load(models::registry(), "intent-classifier").await?;
+
+    // init also serves reloads: start from an empty classifier
+    model.classifier.clear_training_data().await
+        .map_err(|e| format!("Failed to clear training data: {}", e))?;
     
     // check if we can use cached training data
     let config_dir = APP_CONFIG_DIR.get().ok_or("Config dir not set")?;
@@ -52,7 +56,8 @@ pub async fn init(commands: &[JCommandsList]) -> Result<(), String> {
         }
     }
     
-    MODEL.set(model).map_err(|_| "Model already set")?;
+    // on reload the same model instance is already stored
+    let _ = MODEL.set(model);
     
     Ok(())
 }

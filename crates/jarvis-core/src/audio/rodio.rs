@@ -12,12 +12,12 @@ use std::path::PathBuf;
 // use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use rodio::{Decoder, OutputStream, Sink};
 
-// static STREAM: OnceCell<OutputStream> = OnceCell::new();
-static STREAM_HANDLE: OnceCell<OutputStream> = OnceCell::new();
+// OutputStream is not `Send` on Windows (WASAPI), so it can't live in a static.
+// It is leaked in `init()` instead, which keeps the device open for the app lifetime.
 static SINK: OnceCell<Sink> = OnceCell::new();
 
 pub fn init() -> Result<(), ()> {
-    if STREAM_HANDLE.get().is_some() {
+    if SINK.get().is_some() {
         return Ok(());
     } // already initialized
 
@@ -30,8 +30,8 @@ pub fn init() -> Result<(), ()> {
 
             // store
             // STREAM.set(_stream).unwrap();
-            let _ = STREAM_HANDLE.set(stream_handle);
             let _ = SINK.set(sink);
+            std::mem::forget::<OutputStream>(stream_handle);
 
             // success
             Ok(())
