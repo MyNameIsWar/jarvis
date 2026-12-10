@@ -514,10 +514,65 @@ pub(crate) mod input {
                     _ => return Err(format!("unknown key `{}`", name)),
                 }
             }
-            s if s.chars().count() == 1 => Key::Unicode(s.chars().next().unwrap()),
+            "insert" | "ins" => Key::Other(0x2D),
+            "capslock" => Key::CapsLock,
+            "menu" | "apps" | "contextmenu" => Key::Other(0x5D),
+            "pause" => Key::Other(0x13),
+            "scrolllock" => Key::Other(0x91),
+            "numlock" => Key::Other(0x90),
+            "stop" | "mediastop" => Key::Other(0xB2),
+            n if n.starts_with("num") && n.len() == 4 && n.as_bytes()[3].is_ascii_digit() => {
+                Key::Other(0x60 + (n.as_bytes()[3] - b'0') as u32)
+            }
+            "num*" | "multiply" => Key::Other(0x6A),
+            "num+" | "add" => Key::Other(0x6B),
+            "num-" | "subtract" => Key::Other(0x6D),
+            "num." | "decimal" => Key::Other(0x6E),
+            "num/" | "divide" => Key::Other(0x6F),
+            "plus" => Key::Other(0xBB),
+            "comma" => Key::Other(0xBC),
+            s if s.chars().count() == 1 => {
+                let c = s.chars().next().unwrap();
+                match virtual_key(c) {
+                    Some(vk) => Key::Other(vk),
+                    None => Key::Unicode(c),
+                }
+            }
             _ => return Err(format!("unknown key `{}`", name)),
         };
         Ok(key)
+    }
+
+    /// Windows virtual-key code for a key on the main block, so that shortcuts like
+    /// ctrl+w work in any keyboard layout (typing the letter as text does not trigger shortcuts).
+    /// Russian letters map to the same physical keys as on a ЙЦУКЕН keyboard.
+    fn virtual_key(c: char) -> Option<u32> {
+        if !cfg!(windows) {
+            return None;
+        }
+        const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
+        const EN: &str = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+        let c = match RU.chars().position(|r| r == c) {
+            Some(i) => EN.chars().nth(i)?,
+            None => c,
+        };
+        let vk = match c {
+            'a'..='z' => c.to_ascii_uppercase() as u32,
+            '0'..='9' => c as u32,
+            ';' => 0xBA,
+            '=' => 0xBB,
+            ',' => 0xBC,
+            '-' => 0xBD,
+            '.' => 0xBE,
+            '/' => 0xBF,
+            '`' => 0xC0,
+            '[' => 0xDB,
+            '\\' => 0xDC,
+            ']' => 0xDD,
+            '\'' => 0xDE,
+            _ => return None,
+        };
+        Some(vk)
     }
 
     pub fn keys(combo: &str, mode: &str) -> Result<(), String> {

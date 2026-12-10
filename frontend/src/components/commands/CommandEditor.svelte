@@ -2,8 +2,7 @@
     import { createEventDispatcher, onDestroy, onMount } from "svelte"
     import {
         GROUPS, STEP_BY_DO, stepsOf, newStep, indentLevels, blockProblem,
-        type GroupId, type Lang, type StepDef,
-    } from "@/lib/commandSteps"
+        type GroupId, type Lang, type StepDef, keyName, modifierName, comboOf } from "@/lib/commandSteps"
     import type { JCommand } from "@/lib/commandsApi"
     import { invoke } from "@tauri-apps/api/core"
 
@@ -180,9 +179,52 @@
         setField(i, key, `${cur}{${name}}`)
     }
 
+    // ### recording a key combination by pressing it
+    let recording: { step: number; key: string } | null = null
+    let recordedMods = ""
+    function startRecording(i: number, key: string) {
+        recording = recording && recording.step === i ? null : { step: i, key }
+        recordedMods = ""
+    }
+    function onRecordKeyDown(e: KeyboardEvent) {
+        if (!recording) return
+        e.preventDefault()
+        e.stopPropagation()
+        const main = keyName(e.code)
+        if (main) {
+            setField(recording.step, recording.key, comboOf(e, main))
+            recording = null
+        } else if (modifierName(e.code)) {
+            // remember modifiers in case only they are pressed (e.g. just "alt")
+            recordedMods = comboOf(e, "")
+        }
+    }
+    function onRecordKeyUp(e: KeyboardEvent) {
+        if (!recording) return
+        e.preventDefault()
+        // PrintScreen only sends keyup; a lone modifier is finished when it is released
+        if (e.code === "PrintScreen") {
+            setField(recording.step, recording.key, comboOf(e, "printscreen"))
+            recording = null
+        } else if (modifierName(e.code) && recordedMods) {
+            setField(recording.step, recording.key, recordedMods)
+            recording = null
+        }
+    }
+
     // ### drag & drop reordering
+    // (needs "dragDropEnabled": false in tauri.conf.json, otherwise WebView2 swallows the events)
     let dragFrom = -1
+    let dragOver = -1
+    function onDragStart(e: DragEvent, i: number) {
+        dragFrom = i
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move"
+            e.dataTransfer.setData("text/plain", String(i))
+        }
+    }
     function onDrop(i: number) {
+        dragOver = -1
         if (dragFrom < 0 || dragFrom === i) return
         const copy = [...steps]
         const [moved] = copy.splice(dragFrom, 1)
@@ -300,7 +342,7 @@
     })
 </script>
 
-<svelte:window on:click={closeMenus} />
+<svelte:window on:keydown|capture={onRecordKeyDown} on:keyup|capture={onRecordKeyUp} on:click={closeMenus} />
 
 <div class="editor">
     <!-- PHRASES -->
@@ -463,9 +505,12 @@
                         class:soon={def?.soon}
                         style="--level: {levels[i]}"
                         draggable="true"
-                        on:dragstart={() => (dragFrom = i)}
-                        on:dragover|preventDefault
-                        on:drop={() => onDrop(i)}
+                        class:drop-target={dragOver === i && dragFrom !== i}
+                        on:dragstart={e => onDragStart(e, i)}
+                        on:dragover|preventDefault={() => (dragOver = i)}
+                        on:dragleave={() => { if (dragOver === i) dragOver = -1 }}
+                        on:dragend={() => { dragFrom = -1; dragOver = -1 }}
+                        on:drop|preventDefault={() => onDrop(i)}
                         on:click={() => (selectedStep = i)}
                     >
                         <span class="grip" title={tr("Перетащите", "Drag")}>⋮⋮</span>
@@ -487,6 +532,19 @@
                                                 <button class="chip" on:click|stopPropagation={() => insertPlaceholder(i, fl.key, ph)}>{`{${ph}}`}</button>
                                             {/each}
                                         {/if}
+                                    {:else if fl.type === "hotkey"}
+                                        <input
+                                            class:recording={recording?.step === i && recording?.key === fl.key}
+                                            value={recording?.step === i && recording?.key === fl.key ? tr("нажмите клавиши…", "press the keys…") : step[fl.key] ?? ""}
+                                            placeholder={fl.placeholder ?? ""}
+                                            readonly={recording?.step === i}
+                                            on:input={e => setField(i, fl.key, e.currentTarget.value)}
+                                        />
+                                        <button
+                                            class="chip"
+                                            title={tr("Записать сочетание: нажмите и затем нужные клавиши. Сочетания с Win и Alt+Tab Windows перехватывает, их впишите вручную.", "Record a shortcut: click, then press the keys. Windows intercepts Win and Alt+Tab shortcuts, type those by hand.")}
+                                            on:click|stopPropagation|preventDefault={() => startRecording(i, fl.key)}
+                                        >{recording?.step === i && recording?.key === fl.key ? "■" : "⏺"}</button>
                                     {:else if fl.type === "textarea"}
                                         <textarea
                                             rows="3"
@@ -797,5 +855,12 @@
         font-size: 0.75rem;
         color: #777;
         .id { font-family: monospace; }
+    }
+    .step.drop-target {
+        box-shadow: inset 0 2px 0 0 var(--accent, #00e5ff);
+    }
+    input.recording {
+        outline: 2px solid #e74c3c;
+        color: #e74c3c;
     }
 </style>
