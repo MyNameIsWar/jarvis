@@ -86,4 +86,4 @@ jobs:
           } else {
             gh release create "${{ github.ref_name }}" $installer.FullName target/patch/Jarvis-patch.zip --title "Jarvis ${{ github.ref_name }}" --generate-notes
           }
-          exit 0
+          exit $LASTEXITCODE
