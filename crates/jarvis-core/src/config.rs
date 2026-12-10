@@ -76,7 +76,7 @@ pub const DEFAULT_VOICE: &str = "jarvis-remaster";
 pub const SOUND_PATH: &str = "resources/sound"; // extended from SOUND_DIR (resources/sound)
 pub const VOICES_PATH: &str = "voices"; // extended from SOUND_PATH (resources/sound)
 
-pub const BUNDLE_IDENTIFIER: &str = "com.priler.jarvis";
+pub const BUNDLE_IDENTIFIER: &str = "io.github.mynameiswar.jarvis";
 pub const DB_FILE_NAME: &str = "app.db";
 pub const LOG_FILE_NAME: &str = "log.txt";
 pub const APP_VERSION: Option<&str> = option_env!("CARGO_PKG_VERSION");
@@ -166,6 +166,10 @@ pub const EMBEDDING_MIN_CONFIDENCE: f64 = 0.70;
 pub const DEFAULT_NOISE_SUPPRESSION: NoiseSuppressionBackend = NoiseSuppressionBackend::None;
 pub const DEFAULT_GAIN_NORMALIZER: bool = false;
 
+// AI answers (OpenAI-compatible chat completions)
+pub const DEFAULT_AI_MODEL: &str = "gpt-5.4-mini";
+pub const DEFAULT_AI_BASE_URL: &str = "https://api.openai.com/v1";
+
 // VAD settings
 pub const VAD_ENERGY_THRESHOLD: f32 = 100.0;  // RMS threshold for energy-based VAD
 pub const VAD_NNNOISELESS_THRESHOLD: f32 = 0.8;  // probability threshold for nnnoiseless
@@ -213,7 +217,6 @@ pub const CMS_WAIT_DELAY: std::time::Duration = std::time::Duration::from_secs(1
 pub fn get_wake_phrases(lang: &str) -> &'static [&'static str] {
     match lang {
         "ru" => &["джарвис", "джервис", "гарвис", "джарви", "гарви"],
-        "ua" => &["джарвіс", "джервіс"],
         "en" => &["jarvis", "jervis"],
         _ => &["jarvis"],
     }
@@ -226,11 +229,6 @@ pub fn get_phrases_to_remove(lang: &str) -> &'static [&'static str] {
             "сэр", "слушаю сэр", "всегда к услугам",
             "произнеси", "ответь", "покажи", "скажи", "давай",
             "да сэр", "к вашим услугам сэр", "загружаю сэр",
-        ],
-        "ua" => &[
-            "джарвіс", "джервіс", "сер", "слухаю сер", "завжди до послуг",
-            "скажи", "покажи", "відповідай", "давай",
-            "так сер", "до ваших послуг сер",
         ],
         "en" => &[
             "jarvis", "jervis", "sir", "yes sir", "at your service",
@@ -245,10 +243,6 @@ pub fn get_wake_grammar(lang: &str) -> &'static [&'static str] {
         "ru" => &[
             "джарвис", "[unk]", "джон", "джони", "джей",
             "джонстон", "привет", "давай",
-        ],
-        "ua" => &[
-            "джарвіс", "[unk]", "джон", "джоні", "джей",
-            "привіт", "давай",
         ],
         "en" => &[
             "jarvis", "[unk]", "john", "johnny", "jay",

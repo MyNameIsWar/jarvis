@@ -46,6 +46,15 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(e) = tauri_commands::fit_to_work_area(&window, 550.0) {
+                    eprintln!("Failed to fit the window: {}", e);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // audio
             tauri_commands::pv_get_audio_devices,
@@ -58,6 +67,9 @@ fn main() {
 
             // etc
             tauri_commands::get_app_version,
+            tauri_commands::open_log_terminal,
+            tauri_commands::fit_window,
+            tauri_commands::get_accent_color,
             tauri_commands::get_author_name,
             tauri_commands::get_repository_link,
             tauri_commands::get_tg_official_link,
@@ -94,6 +106,21 @@ fn main() {
             // commands
             tauri_commands::get_commands_count,
             tauri_commands::get_commands_list,
+            tauri_commands::list_command_packs,
+            tauri_commands::save_command_pack,
+            tauri_commands::delete_command_pack,
+            tauri_commands::rename_command_pack,
+            tauri_commands::set_command_pack_enabled,
+            tauri_commands::validate_command_steps,
+            tauri_commands::browser_extension_dir,
+            tauri_commands::open_user_commands_dir,
+            tauri_commands::import_laitis,
+            tauri_commands::check_update,
+            tauri_commands::install_update,
+            tauri_commands::command_to_toml,
+            tauri_commands::command_from_toml,
+            tauri_commands::read_pack_file,
+            tauri_commands::write_pack_file,
 
             // voices
             tauri_commands::list_voices,

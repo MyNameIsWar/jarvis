@@ -1,0 +1,51 @@
+[[commands]]
+id = "steam_open"
+type = "ahk"
+exe_path = "ahk/Open steam.exe"
+sounds.ru = [
+    "game_mode",
+]
+phrases.ru = [
+    "включи игровой режим",
+    "перейди в игровой режим",
+    "я хочу поиграть",
+    "включи стим",
+    "запусти стим",
+    "открой стим",
+]
+phrases.en = [
+    "open steam",
+    "launch steam",
+    "game mode",
+    "i want to play",
+]
+
+[[commands]]
+id = "steam_close"
+type = "ahk"
+exe_path = "ahk/Close steam.exe"
+sounds.ru = [
+    "ok1",
+    "ok2",
+    "ok3",
+    "ok4",
+]
+phrases.ru = [
+    "рабочий режим",
+    "вернись в рабочий режим",
+    "отключи игровой режим",
+    "выйди из игрового режима",
+    "выход с игрового режима",
+    "рабочее пространство",
+    "выключи игровой режим",
+    "выключи стим",
+    "отключи стим",
+    "выйди из стима",
+    "закрой стим",
+]
+phrases.en = [
+    "close steam",
+    "exit steam",
+    "work mode",
+    "exit game mode",
+]

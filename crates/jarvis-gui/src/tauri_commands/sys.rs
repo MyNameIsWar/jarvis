@@ -124,7 +124,8 @@ pub fn get_peak_ram_usage() -> String {
     format!("{}", PEAK_ALLOC.peak_usage_as_gb())
 }
 
-#[tauri::command]
+// Runs on a worker thread (`async`) because it waits to see whether the app survives startup.
+#[tauri::command(async)]
 pub fn run_jarvis_app() -> Result<(), String> {
     let exe_dir = std::env::current_exe()
         .map_err(|e| format!("Failed to get exe path: {}", e))?
@@ -144,9 +145,50 @@ pub fn run_jarvis_app() -> Result<(), String> {
         return Err(format!("jarvis-app not found at: {}", jarvis_app_path.display()));
     }
     
-    std::process::Command::new(&jarvis_app_path)
+    let mut child = std::process::Command::new(&jarvis_app_path)
+        .current_dir(&exe_dir)
         .spawn()
         .map_err(|e| format!("Failed to start jarvis-app: {}", e))?;
-    
+
+    // jarvis-app exits right away when a required part (microphone, Vosk model,
+    // wake-word engine, intent model) fails to initialize. Report why instead of
+    // leaving the GUI silently showing "not running".
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let errors = last_app_errors(8);
+                let mut msg = format!("jarvis-app exited during startup ({})", status);
+                if !errors.is_empty() {
+                    msg.push_str(":\n");
+                    msg.push_str(&errors.join("\n"));
+                }
+                return Err(msg);
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            Err(e) => return Err(format!("Failed to check jarvis-app status: {}", e)),
+        }
+    }
+
     Ok(())
+}
+
+/// Last ERROR lines from jarvis-app's log file.
+fn last_app_errors(max: usize) -> Vec<String> {
+    let Some(log_dir) = jarvis_core::APP_LOG_DIR.get() else { return Vec::new() };
+    let Ok(content) = std::fs::read_to_string(log_dir.join(jarvis_core::config::LOG_FILE_NAME)) else {
+        return Vec::new();
+    };
+
+    // only look at the latest run
+    let last_run = content.rfind("Starting Jarvis").map(|i| &content[i..]).unwrap_or(&content);
+
+    let mut errors: Vec<String> = last_run
+        .lines()
+        .filter(|l| l.contains("ERROR"))
+        .map(|l| l.trim().to_string())
+        .collect();
+    let skip = errors.len().saturating_sub(max);
+    errors.drain(..skip);
+    errors
 }

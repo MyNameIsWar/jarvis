@@ -8,9 +8,8 @@ use unic_langid::LanguageIdentifier;
 // locale files embedded at compile time
 const LOCALE_RU: &str = include_str!("i18n/locales/ru.ftl");
 const LOCALE_EN: &str = include_str!("i18n/locales/en.ftl");
-const LOCALE_UA: &str = include_str!("i18n/locales/ua.ftl");
 
-pub const SUPPORTED_LANGUAGES: &[&str] = &["ru", "en", "ua"];
+pub const SUPPORTED_LANGUAGES: &[&str] = &["ru", "en"];
 pub const DEFAULT_LANGUAGE: &str = "en";
 
 // detect the OS language and map it to a supported language.
@@ -20,11 +19,7 @@ pub fn detect_system_language() -> &'static str {
         // locale can be "en-US", "ru-RU", "uk-UA", etc.
         let lang_code = locale.split(&['-', '_'][..]).next().unwrap_or("");
 
-        // map OS locale codes to our supported languages
-        let mapped = match lang_code {
-            "uk" => "ua",  // ISO 639-1 "uk" (ukrainian) -> our "ua"
-            other => other,
-        };
+        let mapped = lang_code;
 
         if SUPPORTED_LANGUAGES.contains(&mapped) {
             info!("Detected system language: {} (from locale '{}')", mapped, locale);
@@ -61,7 +56,6 @@ fn create_bundles() -> HashMap<String, Bundle> {
     
     bundles.insert("ru".to_string(), create_bundle("ru", LOCALE_RU));
     bundles.insert("en".to_string(), create_bundle("en", LOCALE_EN));
-    bundles.insert("ua".to_string(), create_bundle("ua", LOCALE_UA));
     
     bundles
 }
@@ -173,7 +167,6 @@ pub fn get_translations_for(lang: &str) -> HashMap<String, String> {
     let source = match lang {
         "ru" => LOCALE_RU,
         "en" => LOCALE_EN,
-        "ua" => LOCALE_UA,
         _ => LOCALE_RU,
     };
 

@@ -2,6 +2,10 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use serde::{Serialize, Deserialize};
 use parking_lot::RwLock;
 
+use super::steps::Step;
+
+fn is_zero_u64(v: &u64) -> bool { *v == 0 }
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct JCommandsList {
     #[serde(skip)]
@@ -16,51 +20,55 @@ pub struct JCommandsList {
 pub struct JCommand {
     pub id: String,
 
-    // Available command types are: "lua", "ahk", "cli", "voice", "terminate", "stop_chaining"
+    // Available command types are: "steps", "lua", "ahk", "cli", "voice", "terminate", "stop_chaining"
     #[serde(rename = "type")]
     pub cmd_type: String,
     
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     
     // for "ahk" type
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exe_path: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exe_args: Vec<String>,
     
     // for "cli" type
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub cli_cmd: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cli_args: Vec<String>,
     
     // #[serde(default)]
     // pub sounds: Vec<String>,
 
     // for "lua" type
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub script: String,
 
     // Lua sandbox level: "minimal", "standard", "full"
     // basically this is an access level
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sandbox: String,
 
     // Script timeout in milliseconds (default 10000 = 10s)
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub timeout: u64,
 
     // Multi-language sounds
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub sounds: HashMap<String, Vec<String>>,
 
     // Multi-language phrases
     #[serde(default)]
     pub phrases: HashMap<String, Vec<String>>,
 
+    // for "steps" type (command builder)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+
     // Slot definitions: slot_name -> how to extract it
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub slots: HashMap<String, SlotDefinition>,
 
     // CACHE
@@ -93,6 +101,7 @@ impl Clone for JCommand {
             sounds: self.sounds.clone(),
             phrases: self.phrases.clone(),
 
+            steps: self.steps.clone(),
             slots: self.slots.clone(),
 
             // empty caches for cloned instance

@@ -131,7 +131,7 @@ fn find_sound_file(voice_path: &Path, lang: &str, sound_name: &str) -> Option<Pa
     const EXTENSIONS: &[&str] = &["mp3", "wav", "ogg"];
     let lang_path = voice_path.join(lang);
     
-    // try language subfolder first (/en, /ua, /ru, etc)
+    // try language subfolder first (/en, /ru, etc)
     for ext in EXTENSIONS {
         let file_path = lang_path.join(format!("{}.{}", sound_name, ext));
         if file_path.exists() {

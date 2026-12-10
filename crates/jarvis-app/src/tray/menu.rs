@@ -48,7 +48,6 @@ pub fn build(settings: &SettingsManager) -> TrayMenu {
         let label = match lang {
             "ru" => "Русский",
             "en" => "English",
-            "ua" => "Українська",
             _ => lang,
         };
         let item = CheckMenuItem::with_id(
