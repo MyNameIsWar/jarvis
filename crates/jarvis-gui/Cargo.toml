@@ -12,6 +12,7 @@ tauri = { version = "2", features = [] } # v1: "shell-open", "dialog-message", "
 tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+toml.workspace = true
 
 peak_alloc = "0.3.0"
 systemstat = "0.2"
@@ -32,3 +33,6 @@ tauri-build = { version = "2", features = [] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }

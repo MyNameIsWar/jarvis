@@ -5,6 +5,7 @@
         type GroupId, type Lang, type StepDef,
     } from "@/lib/commandSteps"
     import type { JCommand } from "@/lib/commandsApi"
+    import { invoke } from "@tauri-apps/api/core"
 
     export let command: JCommand
     export let lang: Lang = "ru"
@@ -20,10 +21,98 @@
     if (!draft.phrases) draft.phrases = {}
     if (!draft.phrases.ru) draft.phrases.ru = []
     if (!draft.phrases.en) draft.phrases.en = []
-    const isSteps = !draft.type || draft.type === "steps"
+    let isSteps = !draft.type || draft.type === "steps"
     if (isSteps) {
         draft.type = "steps"
         if (!draft.steps) draft.steps = []
+    }
+
+    // ### code view: the command as TOML, and the script of lua/ahk commands
+    let codeMode = !isSteps
+    let codeTab: "script" | "toml" = "toml"
+    let tomlText = ""
+    let tomlDirty = false
+    let codeError = ""
+    let scriptText = ""
+    let scriptLoaded = ""
+    let scriptStatus = ""
+
+    $: scriptFile = draft.type === "lua"
+        ? (draft.script || "script.lua")
+        : draft.type === "ahk" && draft.exe_path
+            ? draft.exe_path.replace(/\.exe$/i, "") + ".ahk"
+            : ""
+    $: convertible = ["cli", "ahk", "voice"].includes(draft.type)
+
+    async function openCode() {
+        codeError = ""
+        try {
+            tomlText = await invoke<string>("command_to_toml", { command: normalized() })
+            tomlDirty = false
+        } catch (e) {
+            codeError = String(e)
+        }
+        if (scriptFile && packName) {
+            try {
+                scriptText = await invoke<string>("read_pack_file", { pack: packName, file: scriptFile })
+                scriptLoaded = scriptText
+            } catch (e) {
+                codeError = String(e)
+            }
+        }
+        if (scriptFile) codeTab = "script"
+        codeMode = true
+    }
+
+    async function closeCode() {
+        if (tomlDirty && !(await applyToml())) return
+        codeMode = false
+    }
+
+    async function applyToml(): Promise<boolean> {
+        try {
+            const parsed = await invoke<JCommand>("command_from_toml", { text: tomlText })
+            if (!parsed.phrases) parsed.phrases = {}
+            for (const l of LANGS) if (!parsed.phrases[l]) parsed.phrases[l] = []
+            isSteps = parsed.type === "steps"
+            if (isSteps && !parsed.steps) parsed.steps = []
+            draft = parsed
+            tomlDirty = false
+            codeError = ""
+            return true
+        } catch (e) {
+            codeError = String(e)
+            return false
+        }
+    }
+
+    async function saveScript() {
+        try {
+            await invoke("write_pack_file", { pack: packName, file: scriptFile, text: scriptText })
+            scriptLoaded = scriptText
+            scriptStatus = tr("Скрипт сохранён", "Script saved")
+            setTimeout(() => (scriptStatus = ""), 3000)
+            codeError = ""
+        } catch (e) {
+            codeError = String(e)
+        }
+    }
+
+    /** Turn a hand-written cli/ahk/voice command into builder steps with the same effect. */
+    function convertToSteps() {
+        const steps: Record<string, any>[] = []
+        if (draft.type === "cli") {
+            const line = [draft.cli_cmd, ...(draft.cli_args || [])].filter(Boolean).join(" ")
+            steps.push({ do: "bat", script: line, wait: false })
+        } else if (draft.type === "ahk") {
+            steps.push({ do: "comment", text: tr(`Скрипт AutoHotkey: ${scriptFile}`, `AutoHotkey script: ${scriptFile}`) })
+            steps.push({ do: "open", target: draft.exe_path, args: draft.exe_args || [] })
+        }
+        for (const key of ["exe_path", "exe_args", "cli_cmd", "cli_args"]) delete draft[key]
+        draft.type = "steps"
+        draft.steps = steps
+        isSteps = true
+        codeMode = false
     }
 
     let phraseLang: Lang = lang
@@ -131,7 +220,9 @@
 
     $: canSave = Object.values(draft.phrases).some(list => list.some(p => p.trim())) && !problem
 
-    function save() {
+    async function save() {
+        if (codeMode && tomlDirty && !(await applyToml())) return
+        if (codeMode && scriptFile && scriptText !== scriptLoaded) await saveScript()
         if (canSave) dispatch("save", normalized())
     }
 
@@ -275,6 +366,12 @@
                 </div>
             {/if}
             <div class="main-buttons">
+                <button
+                    class="icon big code-btn"
+                    class:active={codeMode}
+                    title={codeMode ? tr("Вернуться к действиям", "Back to actions") : tr("Код команды", "Command code")}
+                    on:click={() => (codeMode ? closeCode() : openCode())}
+                >{"</>"}</button>
                 <button class="icon big" title={tr("Выполнить через 2 секунды", "Run in 2 seconds")} on:click={runSoon}>
                     {runCountdown > 0 ? runCountdown : "▷|"}
                 </button>
@@ -296,13 +393,55 @@
             <p class="problem">⚠ {problem}</p>
         {/if}
 
-        {#if !isSteps}
-            <p class="legacy">
-                {tr(
-                    `Эта команда типа «${draft.type}» создана вручную. В конструкторе можно менять её фразы, действие остаётся прежним.`,
-                    `This “${draft.type}” command was written by hand. You can edit its phrases here; its action stays the same.`
-                )}
-            </p>
+        {#if codeMode || !isSteps}
+            <div class="code">
+                {#if !isSteps && convertible}
+                    <div class="convert">
+                        <span>
+                            {tr(
+                                `Команда типа «${draft.type}» написана вручную. Её можно перевести в шаги конструктора: действие останется тем же.`,
+                                `This “${draft.type}” command was written by hand. It can be turned into builder steps with the same effect.`
+                            )}
+                        </span>
+                        <button on:click={convertToSteps}>{tr("Перевести в шаги", "Convert to steps")}</button>
+                    </div>
+                {:else if !isSteps}
+                    <p class="legacy">
+                        {tr(
+                            `Команда типа «${draft.type}»: её код редактируется здесь как текст.`,
+                            `A “${draft.type}” command: edit its code here as text.`
+                        )}
+                    </p>
+                {/if}
+
+                {#if !codeMode}
+                    <button on:click={openCode}>{tr("Открыть код", "Open code")}</button>
+                {:else}
+                    <div class="code-tabs">
+                        {#if scriptFile}
+                            <button class:active={codeTab === "script"} on:click={() => (codeTab = "script")}>{scriptFile}</button>
+                        {/if}
+                        <button class:active={codeTab === "toml"} on:click={() => (codeTab = "toml")}>command.toml</button>
+                        <span class="code-status">{scriptStatus}</span>
+                    </div>
+                    {#if codeTab === "script" && scriptFile}
+                        <textarea class="code-area" spellcheck="false" bind:value={scriptText}></textarea>
+                        <div class="code-actions">
+                            <button disabled={scriptText === scriptLoaded} on:click={saveScript}>{tr("Сохранить скрипт", "Save script")}</button>
+                            {#if draft.type === "ahk"}
+                                <small>{tr("Изменённый скрипт запускается встроенным AutoHotkey вместо старого .exe.", "An edited script runs with the bundled AutoHotkey instead of the old .exe.")}</small>
+                            {/if}
+                        </div>
+                    {:else}
+                        <textarea class="code-area" spellcheck="false" bind:value={tomlText} on:input={() => (tomlDirty = true)}></textarea>
+                        <div class="code-actions">
+                            <button disabled={!tomlDirty} on:click={applyToml}>{tr("Применить", "Apply")}</button>
+                            <small>{tr("Описание команды в формате TOML: фразы, тип, шаги.", "The command in TOML: phrases, type, steps.")}</small>
+                        </div>
+                    {/if}
+                    {#if codeError}<p class="problem">⚠ {codeError}</p>{/if}
+                {/if}
+            </div>
         {:else if steps.length === 0}
             <p class="empty">{tr("Добавьте первое действие кнопками выше.", "Add the first action with the buttons above.")}</p>
         {:else}
@@ -567,6 +706,29 @@
 
     .problem { color: #fbbf24; font-size: 0.8rem; margin: 0 0 8px; }
     .legacy, .empty { color: #999; font-size: 0.85rem; }
+
+    .code { display: flex; flex-direction: column; gap: 8px; height: calc(100% - 50px); min-height: 260px; }
+    .convert {
+        display: flex; align-items: center; gap: 10px; font-size: 0.85rem;
+        padding: 8px 10px; border: 1px solid rgba(82, 254, 254, 0.3); border-radius: 4px;
+        span { flex: 1; opacity: 0.85; }
+    }
+    .code-tabs {
+        display: flex; gap: 4px; align-items: center;
+        button { font-family: Consolas, monospace; font-size: 0.8rem; }
+        button.active { border-color: $accent; }
+        .code-status { margin-left: auto; font-size: 0.8rem; color: $accent; }
+    }
+    .code-area {
+        flex: 1; min-height: 200px; resize: none;
+        background: rgba(0, 0, 0, 0.35); color: #e6edf3;
+        border: 1px solid $line; border-radius: 4px; padding: 8px 10px;
+        font: 0.82rem/1.45 Consolas, "Cascadia Mono", monospace; tab-size: 4; white-space: pre;
+        &:focus { outline: none; border-color: $accent; }
+    }
+    .code-actions { display: flex; align-items: center; gap: 10px; small { opacity: 0.6; } }
+    .code-btn { font-family: Consolas, monospace; font-size: 0.85rem; }
+    .code-btn.active { color: $accent; }
 
     .step-list { list-style: none; margin: 0; padding: 0; }
     .step {

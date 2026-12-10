@@ -280,13 +280,15 @@ fn process_matches(process: &str, wanted: &str) -> bool {
 }
 
 fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
+    info!("  step `{}`", steps::step_name(step));
     debug!("step: {:?}", step);
     match step {
         Step::Break => return Ok(Flow::Break),
         Step::Comment { .. } => {}
 
         Step::Open { target, args } => {
-            let target = resolve_local(ctx.cmd_path, &ctx.fill(target));
+            let target = ctx.fill(target);
+            let target = if looks_like_site(&target) { as_url(&target) } else { resolve_local(ctx.cmd_path, &target) };
             let args: Vec<String> = args.iter().map(|a| ctx.fill(a)).collect();
             platform::open(&target, &args).map_err(|e| format!("open {}: {}", target, e))?;
         }
@@ -384,13 +386,13 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         Step::HoverElement { name } => super::uia::hover(&ctx.fill(name))?,
 
         Step::WebOpen { url } => {
-            let url = ctx.fill(url);
+            let url = as_url(&ctx.fill(url));
             if browser::request("open", json!({ "url": url })).is_err() {
                 platform::open(&url, &[]).map_err(|e| format!("open {}: {}", url, e))?;
             }
         }
         Step::WebPopup { url } => {
-            let url = ctx.fill(url);
+            let url = as_url(&ctx.fill(url));
             if browser::request("popup", json!({ "url": url })).is_err() {
                 platform::open_popup(&url)?;
             }
@@ -411,7 +413,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
             set_var(save_to, &value_text(&out));
         }
         Step::WebFetchText { url, selector, save_to, max_chars } => {
-            let text = browser::fetch_text(&ctx.fill(url), &ctx.fill(selector), *max_chars)?;
+            let text = browser::fetch_text(&as_url(&ctx.fill(url)), &ctx.fill(selector), *max_chars)?;
             ctx.locals.remove(save_to);
             set_var(save_to, &text);
         }
@@ -424,6 +426,31 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
     }
     Ok(Flow::Next)
+}
+
+/// "youtube.com" or "www.site.ru/page": a web address typed without https://
+fn looks_like_site(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) || t.contains('\\') || t.contains(':') {
+        return false;
+    }
+    let host = t.split('/').next().unwrap_or("");
+    let Some((name, tld)) = host.rsplit_once('.') else { return false };
+    const FILE_TYPES: [&str; 12] = ["exe", "bat", "cmd", "lnk", "msi", "txt", "ahk", "ps1", "lua", "png", "jpg", "mp3"];
+    !name.is_empty()
+        && (2..=6).contains(&tld.len())
+        && tld.chars().all(|c| c.is_ascii_alphabetic())
+        && !FILE_TYPES.contains(&tld.to_ascii_lowercase().as_str())
+}
+
+/// Add https:// to addresses typed without a scheme.
+fn as_url(text: &str) -> String {
+    let t = text.trim();
+    if t.contains("://") || t.starts_with("mailto:") || !looks_like_site(t) {
+        t.to_string()
+    } else {
+        format!("https://{}", t)
+    }
 }
 
 fn value_text(v: &serde_json::Value) -> String {
@@ -775,6 +802,16 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognizes_sites_without_scheme() {
+        assert_eq!(as_url("youtube.com"), "https://youtube.com");
+        assert_eq!(as_url("www.youtube.com/feed"), "https://www.youtube.com/feed");
+        assert_eq!(as_url("https://vk.com"), "https://vk.com");
+        assert_eq!(as_url("notepad"), "notepad");
+        assert_eq!(as_url("setup.exe"), "setup.exe");
+        assert_eq!(as_url(r"C:\Games\game.exe"), r"C:\Games\game.exe");
+    }
 
     #[test]
     fn compares_values() {

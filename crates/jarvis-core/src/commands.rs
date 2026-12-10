@@ -176,17 +176,81 @@ pub fn parse_commands() -> Result<Vec<JCommandsList>, String> {
     }
 }
 
-/// Save a pack to the user folder (creating an override for bundled packs).
-pub fn save_pack(name: &str, commands: &[JCommand]) -> Result<PathBuf, String> {
+/// The user copy of a pack, created on first edit (scripts and other files of a bundled pack are copied).
+fn ensure_user_pack(name: &str) -> Result<PathBuf, String> {
     validate_pack_name(name)?;
     let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
-
-    // copy scripts and other files of a bundled pack on its first edit
     let bundled = bundled_dir().join(name);
     if !dir.exists() && bundled.is_dir() {
         copy_dir(&bundled, &dir).map_err(|e| format!("Failed to copy {}: {}", bundled.display(), e))?;
     }
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Where a pack lives now: the user copy if there is one, otherwise the bundled pack.
+pub fn pack_dir(name: &str) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    if let Some(user) = user_dir().map(|d| d.join(name)).filter(|d| d.is_dir()) {
+        return Ok(user);
+    }
+    let bundled = bundled_dir().join(name);
+    if bundled.is_dir() {
+        Ok(bundled)
+    } else {
+        Err(format!("pack `{}` not found", name))
+    }
+}
+
+const EDITABLE_EXTENSIONS: [&str; 4] = ["lua", "ahk", "txt", "bat"];
+
+/// A script path inside a pack: relative, no `..`, an editable text file type.
+fn checked_pack_file(rel: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(rel.trim());
+    let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let safe = !rel.as_os_str().is_empty()
+        && rel.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+        && EDITABLE_EXTENSIONS.contains(&ext.as_str());
+    if safe {
+        Ok(rel.to_path_buf())
+    } else {
+        Err(format!("cannot edit `{}`: only .lua, .ahk, .bat and .txt files inside the pack", rel.display()))
+    }
+}
+
+/// Read a script of a pack (for the editor). A missing file reads as empty text.
+pub fn read_pack_file(pack: &str, rel: &str) -> Result<String, String> {
+    let path = pack_dir(pack)?.join(checked_pack_file(rel)?);
+    match fs::read(&path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).trim_start_matches('\u{feff}').to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("{}: {}", path.display(), e)),
+    }
+}
+
+/// Write a script of a pack (into the user copy).
+pub fn write_pack_file(pack: &str, rel: &str, text: &str) -> Result<PathBuf, String> {
+    let rel = checked_pack_file(rel)?;
+    let path = ensure_user_pack(pack)?.join(&rel);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    // AutoHotkey v1 reads UTF-8 scripts correctly only with a BOM
+    let mut bytes = Vec::new();
+    if rel.extension().map_or(false, |e| e.eq_ignore_ascii_case("ahk")) {
+        bytes.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    bytes.extend_from_slice(text.as_bytes());
+    fs::write(&path, bytes).map_err(|e| format!("{}: {}", path.display(), e))?;
+    Ok(path)
+}
+
+/// Save a pack to the user folder (creating an override for bundled packs).
+pub fn save_pack(name: &str, commands: &[JCommand]) -> Result<PathBuf, String> {
+    validate_pack_name(name)?;
+    let dir = user_dir().ok_or("config directory is not initialized")?.join(name);
+
+    ensure_user_pack(name)?;
 
     for cmd in commands {
         if cmd.cmd_type == "steps" {
@@ -387,6 +451,12 @@ pub fn find_ahk_interpreter() -> Option<PathBuf> {
         }
     }
 
+    // shipped with the installer
+    let bundled = APP_DIR.join("resources").join("autohotkey").join("AutoHotkey.exe");
+    if bundled.is_file() {
+        return Some(bundled);
+    }
+
     const NAMES: [&str; 4] = ["AutoHotkeyU64.exe", "AutoHotkey.exe", "AutoHotkeyU32.exe", "AutoHotkeyA32.exe"];
 
     if let Some(paths) = std::env::var_os("PATH") {
@@ -484,14 +554,19 @@ pub fn execute_command(cmd_path: &PathBuf, cmd_config: &JCommand, phrase: Option
                 exe_path_local.as_path()
             };
 
-            // compiled .exe is preferred; otherwise run the .ahk source via an installed AutoHotkey
-            if exe_path.exists() {
+            // the compiled .exe is used unless the .ahk source was edited after it was built
+            let script_path = exe_path.with_extension("ahk");
+            let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+            let source_is_newer = match (modified(&script_path), modified(exe_path)) {
+                (Some(src), Some(exe)) => src > exe,
+                _ => false,
+            };
+            if exe_path.exists() && !source_is_newer {
                 return execute_exe(&exe_path.to_string_lossy(), &cmd_config.exe_args)
                     .map(|_| true)
                     .map_err(|e| format!("AHK process spawn error: {}", e));
             }
 
-            let script_path = exe_path.with_extension("ahk");
             if !script_path.exists() {
                 return Err(format!("AHK command not found: neither {} nor {} exist",
                     exe_path.display(), script_path.display()));

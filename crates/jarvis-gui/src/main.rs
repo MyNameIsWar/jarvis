@@ -58,6 +58,7 @@ fn main() {
 
             // etc
             tauri_commands::get_app_version,
+            tauri_commands::get_accent_color,
             tauri_commands::get_author_name,
             tauri_commands::get_repository_link,
             tauri_commands::get_tg_official_link,
@@ -101,6 +102,10 @@ fn main() {
             tauri_commands::set_command_pack_enabled,
             tauri_commands::validate_command_steps,
             tauri_commands::browser_extension_dir,
+            tauri_commands::command_to_toml,
+            tauri_commands::command_from_toml,
+            tauri_commands::read_pack_file,
+            tauri_commands::write_pack_file,
 
             // voices
             tauri_commands::list_voices,

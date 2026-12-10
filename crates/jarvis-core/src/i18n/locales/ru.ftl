@@ -25,6 +25,7 @@ search-placeholder = Введите команду вручную или про�
 assistant-not-running = АССИСТЕНТ НЕ ЗАПУЩЕН
 assistant-offline-hint = Настроить его можно не запуская.
 btn-start = ЗАПУСТИТЬ
+btn-retry = ПОПРОБОВАТЬ СНОВА
 btn-starting = ЗАПУСК...
 
 # STATUS

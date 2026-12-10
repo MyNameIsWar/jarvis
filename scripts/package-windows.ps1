@@ -60,6 +60,12 @@ Get-ChildItem (Join-Path $StagedResources "commands") -Recurse -Filter *.ahk |
         Write-Host "    $($_.Name) -> $([IO.Path]::GetFileName($out))"
     }
 
+# interpreter for .ahk scripts edited in the command builder (AutoHotkey is GPLv2, license shipped alongside)
+$AhkRuntime = Join-Path $StagedResources "autohotkey"
+New-Item -ItemType Directory -Force -Path $AhkRuntime | Out-Null
+Copy-Item (Join-Path $AhkDir "AutoHotkeyU64.exe") (Join-Path $AhkRuntime "AutoHotkey.exe")
+if (Test-Path (Join-Path $AhkDir "license.txt")) { Copy-Item (Join-Path $AhkDir "license.txt") $AhkRuntime }
+
 Write-Host "==> Generating bundle config"
 # paths are relative to crates\jarvis-gui (where tauri.conf.json lives)
 $resources = [ordered]@{}

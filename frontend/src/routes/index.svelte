@@ -1,3 +1,8 @@
+<script context="module" lang="ts">
+    // the assistant starts by itself once per GUI session
+    let autoStartTried = false
+</script>
+
 <script lang="ts">
     import { onMount, onDestroy } from "svelte"
     import { invoke } from "@tauri-apps/api/core"
@@ -37,8 +42,12 @@
         }
     })
 
-    onMount(() => {
-        updateJarvisStats()
+    onMount(async () => {
+        await updateJarvisStats()
+        if (!processRunning && !autoStartTried) {
+            autoStartTried = true
+            runAssistant()
+        }
     })
 
     onDestroy(() => {
@@ -76,17 +85,13 @@
         
         {#if !processRunning}
             <div class="offline-badge">
-                <span class="offline-icon">⚠</span>
-                <span class="offline-text">{t('assistant-not-running')}</span>
-                <small>{t('assistant-offline-hint')}</small>
+                <span class="offline-icon">{launching ? "⟳" : "⚠"}</span>
+                <span class="offline-text">{launching ? t('btn-starting') : t('assistant-not-running')}</span>
             </div>
-            <button 
-                class="start-button" 
-                on:click={runAssistant}
-                disabled={launching}
-            >
-                {launching ? t('btn-starting') : t('btn-start')}
-            </button>
+            {#if !launching}
+                <!-- only shown when the automatic start failed or the assistant was closed -->
+                <button class="start-button" on:click={runAssistant}>{launchError ? t('btn-retry') : t('btn-start')}</button>
+            {/if}
             {#if launchError}
                 <pre class="launch-error">{launchError}</pre>
             {/if}
