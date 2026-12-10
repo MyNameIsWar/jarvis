@@ -253,7 +253,8 @@ fn check(cond: &Step, ctx: &Ctx) -> Result<bool, String> {
             }))
         }
         Step::IfVar { name, op, value } | Step::WhileVar { name, op, value } => {
-            let left = ctx.lookup(name).unwrap_or_default();
+            // accept both "имя" and "{имя}"
+            let left = ctx.lookup(name.trim().trim_start_matches('{').trim_end_matches('}').trim()).unwrap_or_default();
             Ok(compare(&left, op, &ctx.fill(value)))
         }
         Step::IfSiteOpen { sites } => {
