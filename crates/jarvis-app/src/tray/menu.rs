@@ -13,9 +13,10 @@ pub struct RadioGroup {
 }
 
 impl RadioGroup {
+    // settings store some values capitalized ("Rustpotter", "None"), the menu ids are lowercase
     pub fn select(&self, value: &str) {
         for (item, val) in &self.items {
-            item.set_checked(val == value);
+            item.set_checked(val.eq_ignore_ascii_case(value));
         }
     }
 }
@@ -31,6 +32,18 @@ pub struct TrayMenu {
 pub struct TrayState {
     pub radio_groups: Vec<RadioGroup>,
     pub gain_toggle: CheckMenuItem,
+}
+
+impl TrayState {
+    // re-read every setting and update the check marks (after the GUI saved settings)
+    pub fn refresh(&self, settings: &SettingsManager) {
+        for group in &self.radio_groups {
+            let value = settings.read(&group.setting_key).unwrap_or_default();
+            group.select(&value);
+        }
+        let gain_on = settings.read("gain_normalizer").map(|v| v == "true").unwrap_or(true);
+        self.gain_toggle.set_checked(gain_on);
+    }
 }
 
 // BUILD
@@ -96,7 +109,7 @@ pub fn build(settings: &SettingsManager) -> TrayMenu {
             format!("set:selected_wake_word_engine:{}", value.to_lowercase()),
             *label,
             true,
-            current_ww == *label,
+            current_ww.eq_ignore_ascii_case(label),
             None,
         );
         let _ = ww_sub.append(&item);

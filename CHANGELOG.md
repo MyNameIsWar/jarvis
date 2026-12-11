@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Phrase synonyms**: "открой ютуб" also matches "включи / запусти / вруби ютуб" and so on (built-in Russian and English groups). Phrases accept alternatives "(открой|покажи) ютуб" and optional words "открой [мне] ютуб"; a phrase starting with "=" is used as written. Own groups go to `commands/synonyms.toml` in the config folder and apply without a restart.
+- **Numbers by voice**: phrase variables get digits instead of words ("третью" → 3, "двадцать пять" → 25); the words stay in `{имя_текст}`. Works for Russian and English, cardinals and ordinals.
+- **Interrupt a reply**: saying the wake word while Jarvis reads an answer aloud stops it and listens for a new command.
+- **Clock pack**: time, date, timers ("поставь таймер на пять минут"), alarms ("разбуди меня в семь утра", "половина восьмого"), reminders ("напомни через 10 минут выключить чайник"), stopwatch. New builder step "Время, таймер, будильник". Timers live while the assistant runs.
+- **Greeting by time of day** for voices without recorded morning/day/evening/night greetings (a spoken line; lines can be set in voice.toml as `greet_say_morning` etc.).
+- **AI service presets**: OpenRouter (default, free models), Polza AI (works from Russia), OpenAI, Ollama, LM Studio.
+- **Restart button** next to the log button; the GUI no longer mistakes the browser extension's relay process for a running assistant.
+- Settings show the speech engine choice with GigaAM marked as coming.
 - New builder steps: **Wait for text in window** (waits until a button or label with the text appears in a program's window, stops the command if it does not) and the condition **If window shows text**. Both use Windows UI Automation.
 - **Show window** now finds the program's main window more reliably and is allowed to take the focus from another app.
 

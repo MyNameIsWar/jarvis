@@ -67,8 +67,6 @@ settings-voice-desc =
 settings-wake-word-engine = Движок активации
 settings-wake-word-desc = Выберите нейросеть для распознавания активационной фразы.
 settings-stt-engine = Распознавание речи
-settings-intent-engine = Определение намерения
-settings-intent-engine-desc = Выберите нейросеть для распознавания команд.
 settings-noise-suppression = Шумоподавление
 settings-noise-suppression-desc = Уменьшает фоновый шум. Может негативно влиять на распознавание.
 settings-vad = Определение голоса (VAD)
@@ -82,11 +80,6 @@ settings-back = Назад
 settings-enabled = Включено
 settings-disabled = Отключено
 
-# settings - beta notice
-settings-beta-title = БЕТА версия!
-settings-beta-desc = Часть функций может работать некорректно.
-settings-beta-feedback = Сообщайте обо всех найденных багах в
-settings-beta-bot = наш телеграм бот
 settings-open-logs = Открыть папку с логами
 
 # settings - picovoice
@@ -106,14 +99,16 @@ settings-models-not-found = Модели не найдены
 settings-models-hint = Поместите модели Vosk в папку resources/vosk
 
 # settings - openai
-settings-openai-key = Ключ OpenAI
-settings-openai-desc = Нужен для ответов ChatGPT и шага «Спросить ИИ». Ключ хранится только на этом компьютере. Получить ключ:
+settings-openai-key = Ключ ИИ-сервиса
+settings-openai-desc = Нужен для ответов ИИ и шага «Спросить ИИ». Ключ хранится только на этом компьютере. Получить ключ:
+settings-ai-provider = Сервис ИИ
+settings-ai-provider-desc = OpenRouter даёт бесплатные модели (нужен только ключ). Polza AI работает из России без VPN и принимает российские карты. Ollama и LM Studio работают на этом компьютере без интернета и без ключа.
 settings-ai-fallback = Отвечать с помощью ИИ
 settings-ai-fallback-desc = Если фраза не подошла ни к одной команде, Джарвис спросит ИИ и зачитает ответ.
 settings-ai-model = Модель
-settings-ai-model-desc = Пусто — gpt-5.4-mini. Для другого сервиса укажите его модель, например llama3.1.
+settings-ai-model-desc = Пусто — openrouter/free (случайная бесплатная модель OpenRouter). Для другого сервиса укажите его модель, например openai/gpt-4o или llama3.1.
 settings-ai-base-url = Адрес сервера
-settings-ai-base-url-desc = Пусто — OpenAI. Подойдёт любой совместимый сервер: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Для локального сервера ключ не нужен.
+settings-ai-base-url-desc = Пусто — OpenRouter. Подойдёт любой совместимый сервер: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Для локального сервера ключ не нужен.
 settings-ai-prompt = Инструкция для ИИ
 settings-ai-prompt-desc = Пусто — встроенная: отвечать кратко и без оформления, чтобы ответ было удобно слушать.
 
@@ -138,13 +133,6 @@ notification-assistant-started = Ассистент запущен
 notification-assistant-stopped = Ассистент остановлен
 
 # SLOTS EXTRACTION
-settings-slot-engine = Извлечение параметров
-settings-slot-engine-desc = Извлекает параметры из голосовых команд (напр. название города, число).
-settings-gliner-model = Модель GLiNER ONNX
-settings-gliner-model-desc =
-    Выберите вариант модели.
-    Квантизированные модели (int8, uint8) быстрее, но менее точны.
-settings-gliner-models-hint = Модели GLiNER не найдены.
 
 # ETC
 search-error-not-running = Ассистент не запущен

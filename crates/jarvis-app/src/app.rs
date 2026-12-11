@@ -34,6 +34,19 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
     let silence_threshold: u32 = ((1.5 * sample_rate as f32) / frame_length as f32) as u32;
     
     voices::play_greet();
+    // voices without recorded morning/day/evening/night greetings get a spoken line
+    if let Some(line) = voices::greeting_line() {
+        std::thread::spawn(move || {
+            // after the greeting sound
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            while jarvis_core::audio::is_speaking() {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if let Err(e) = commands::runner::speak(&line) {
+                warn!("Greeting failed: {}", e);
+            }
+        });
+    }
 
     match recorder::start_recording() {
         Ok(_) => info!("Recording started. Microphone: {}", 
@@ -78,10 +91,32 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
             continue 'wake_word;
         }
 
-        // ignore the microphone while Jarvis itself is talking
+        // ignore the microphone while Jarvis itself is talking, except for the wake word
+        // during a long reply: "Джарвис" stops the reply and listens for a new command
         if audio::is_speaking() {
             recorder::read_microphone(&mut frame_buffer);
+            if !was_speaking {
+                stt::reset_wake_recognizer();
+            }
             was_speaking = true;
+            if audio::is_reading_aloud() && listener::data_callback(&frame_buffer).is_some() {
+                info!("Wake word while speaking: interrupting the reply");
+                audio::interrupt_speech();
+                ipc::send(IpcEvent::WakeWordDetected);
+                stt::reset_wake_recognizer();
+                stt::reset_speech_recognizer();
+                audio_processing::reset();
+                ipc::send(IpcEvent::Listening);
+                recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, false);
+                was_speaking = false;
+                vad_state = VadState::WaitingForVoice;
+                silence_frames = 0;
+                audio_buffer.clear();
+                stt::reset_wake_recognizer();
+                stt::reset_speech_recognizer();
+                audio_processing::reset();
+                ipc::send(IpcEvent::Idle);
+            }
             continue 'wake_word;
         }
         if was_speaking {

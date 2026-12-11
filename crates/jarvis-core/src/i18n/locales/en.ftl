@@ -67,8 +67,6 @@ settings-voice-desc =
 settings-wake-word-engine = Wake word engine
 settings-wake-word-desc = Choose the engine for wake word recognition.
 settings-stt-engine = Speech recognition
-settings-intent-engine = Intent recognition
-settings-intent-engine-desc = Select neural network for command recognition.
 settings-noise-suppression = Noise suppression
 settings-noise-suppression-desc = Reduces background noise. May negatively affect recognition.
 settings-vad = Voice detection (VAD)
@@ -82,11 +80,6 @@ settings-back = Back
 settings-enabled = Enabled
 settings-disabled = Disabled
 
-# settings - beta notice
-settings-beta-title = BETA version!
-settings-beta-desc = Some features may not work correctly.
-settings-beta-feedback = Report all bugs to
-settings-beta-bot = our Telegram bot
 settings-open-logs = Open logs folder
 
 # settings - picovoice
@@ -106,14 +99,16 @@ settings-models-not-found = Models not found
 settings-models-hint = Place Vosk models in resources/vosk folder
 
 # settings - openai
-settings-openai-key = OpenAI Key
-settings-openai-desc = Used for ChatGPT answers and the “Ask AI” step. The key stays on this computer. Get a key at
+settings-openai-key = AI service key
+settings-openai-desc = Used for AI answers and the “Ask AI” step. The key stays on this computer. Get a key at
+settings-ai-provider = AI service
+settings-ai-provider-desc = OpenRouter has free models (only a key is needed). Polza AI works from Russia without a VPN and takes Russian cards. Ollama and LM Studio run on this computer, offline and without a key.
 settings-ai-fallback = Answer with AI
 settings-ai-fallback-desc = When a phrase matches no command, Jarvis asks the AI and reads the answer aloud.
 settings-ai-model = Model
-settings-ai-model-desc = Empty means gpt-5.4-mini. For another server use its model name, e.g. llama3.1.
+settings-ai-model-desc = Empty means openrouter/free (a random free OpenRouter model). For another service use its model name, e.g. openai/gpt-4o or llama3.1.
 settings-ai-base-url = Server URL
-settings-ai-base-url-desc = Empty means OpenAI. Any compatible server works: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Local servers need no key.
+settings-ai-base-url-desc = Empty means OpenRouter. Any compatible server works: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Local servers need no key.
 settings-ai-prompt = Instructions for the AI
 settings-ai-prompt-desc = Empty means the built-in one: short plain answers that are easy to listen to.
 
@@ -138,13 +133,6 @@ notification-assistant-started = Assistant started
 notification-assistant-stopped = Assistant stopped
 
 # SLOTS EXTRACTION
-settings-slot-engine = Slot extraction
-settings-slot-engine-desc = Extract parameters from voice commands (e.g. city name, number).
-settings-gliner-model = GLiNER ONNX model
-settings-gliner-model-desc =
-    Select model variant.
-    Smaller quantized models (int8, uint8) are faster but less accurate.
-settings-gliner-models-hint = No GLiNER models found.
 
 # ETC
 search-error-not-running = Assistant is not running

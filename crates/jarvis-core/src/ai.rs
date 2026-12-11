@@ -35,7 +35,10 @@ impl AiConfig {
             } else {
                 s.ai.base_url.trim().trim_end_matches('/').to_string()
             },
-            model: if s.ai.model.trim().is_empty() {
+            // "gpt-5.4-mini" with no server was the old default (OpenAI); the default server is now OpenRouter
+            model: if s.ai.model.trim().is_empty()
+                || (s.ai.base_url.trim().is_empty() && s.ai.model.trim() == "gpt-5.4-mini")
+            {
                 config::DEFAULT_AI_MODEL.to_string()
             } else {
                 s.ai.model.trim().to_string()
@@ -45,7 +48,7 @@ impl AiConfig {
         }
     }
 
-    /// OpenAI needs a key; a custom (e.g. local) server may not.
+    /// OpenRouter needs a key; a custom (e.g. local) server may not.
     pub fn is_configured(&self) -> bool {
         !self.key.is_empty() || self.base_url != config::DEFAULT_AI_BASE_URL
     }

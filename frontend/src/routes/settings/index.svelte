@@ -5,7 +5,7 @@
     import { setTimeout } from "worker-timers"
 
     import { showInExplorer } from "@/functions"
-    import { appInfo, assistantVoice, translations, translate } from "@/stores"
+    import { appInfo, assistantVoice, currentLanguage, translations, translate } from "@/stores"
 
     import HDivider from "@/components/elements/HDivider.svelte"
     import Footer from "@/components/Footer.svelte"
@@ -29,7 +29,6 @@
         Cube,
         Code,
         Gear,
-        QuestionMarkCircled,
         CrossCircled
     } from "radix-icons-svelte"
 
@@ -67,7 +66,6 @@
 
     let availableMicrophones: MicrophoneOption[] = []
     let availableVoskModels: { label: string; value: string }[] = []
-    let availableGlinerModels: { label: string; value: string }[] = []
     let settingsSaved = false
     let saveButtonDisabled = false
 
@@ -75,9 +73,6 @@
     let voiceVal = ""
     let selectedMicrophone = ""
     let selectedWakeWordEngine = ""
-    let selectedIntentRecognitionEngine = ""
-    let selectedSlotExtractionEngine = ""
-    let selectedGlinerModel = ""
     let selectedVoskModel = ""
     let selectedNoiseSuppression = ""
     let selectedVad = ""
@@ -86,6 +81,25 @@
     let apiKeyOpenai = ""
     let aiModel = ""
     let aiBaseUrl = ""
+
+    // ready-made AI services: choosing one fills the server address and the model
+    const AI_PROVIDERS = [
+        { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "openrouter/free", keyUrl: "https://openrouter.ai/keys" },
+        { id: "polza", name: "Polza AI", url: "https://polza.ai/api/v1", model: "openai/gpt-4o", keyUrl: "https://polza.ai" },
+        { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-5.4-mini", keyUrl: "https://platform.openai.com/api-keys" },
+        { id: "ollama", name: "Ollama", url: "http://localhost:11434/v1", model: "llama3.1", keyUrl: "" },
+        { id: "lmstudio", name: "LM Studio", url: "http://localhost:1234/v1", model: "", keyUrl: "" },
+    ]
+    $: aiProvider = aiBaseUrl.trim() === ""
+        ? "openrouter"
+        : (AI_PROVIDERS.find(p => p.url === aiBaseUrl.trim().replace(/\/+$/, ""))?.id ?? "custom")
+    $: providerInfo = AI_PROVIDERS.find(p => p.id === aiProvider)
+    function chooseProvider(id: string) {
+        const p = AI_PROVIDERS.find(x => x.id === id)
+        if (!p) { aiBaseUrl = aiBaseUrl || "http://"; return }
+        aiBaseUrl = p.url
+        aiModel = p.model
+    }
     let aiFallback = true
     let aiSystemPrompt = ""
 
@@ -94,10 +108,8 @@
         voiceVal = value
     })
 
-    let feedbackLink = ""
     let logFilePath = ""
     appInfo.subscribe(info => {
-        feedbackLink = info.feedbackLink
         logFilePath = info.logFilePath
     })
 
@@ -111,13 +123,10 @@
                 invoke("db_write", { key: "assistant_voice", val: voiceVal }),
                 invoke("db_write", { key: "selected_microphone", val: selectedMicrophone }),
                 invoke("db_write", { key: "selected_wake_word_engine", val: selectedWakeWordEngine }),
-                invoke("db_write", { key: "selected_intent_recognition_engine", val: selectedIntentRecognitionEngine }),
-                invoke("db_write", { key: "selected_slot_extraction_engine", val: selectedSlotExtractionEngine }),
-                invoke("db_write", { key: "selected_gliner_model", val: selectedGlinerModel }),
                 invoke("db_write", { key: "selected_vosk_model", val: selectedVoskModel }),
 
                 invoke("db_write", { key: "noise_suppression", val: selectedNoiseSuppression }),
-                invoke("db_write", { key: "vad", val: selectedVad }),
+                invoke("db_write", { key: "vad_backend", val: selectedVad }),
                 invoke("db_write", { key: "gain_normalizer", val: gainNormalizerEnabled.toString() }),
 
                 invoke("db_write", { key: "api_key__picovoice", val: apiKeyPicovoice }),
@@ -185,26 +194,16 @@
                 value: m.name
             }))
 
-            // load gliner models
-            const glinerModels = await invoke<{ display_name: string; value: string }[]>("list_gliner_models")
-            availableGlinerModels = glinerModels.map(m => ({
-                label: m.display_name,
-                value: m.value,
-            }))
-
             // load settings from db
-            const [mic, wakeWord, intentReco, slotEngine, glinerModel, voskModel,
+            const [mic, wakeWord, voskModel,
                    noiseSuppression, vad, gainNormalizer,
                    pico, openai, model, baseUrl, fallback, systemPrompt] = await Promise.all([
                 invoke<string>("db_read", { key: "selected_microphone" }),
                 invoke<string>("db_read", { key: "selected_wake_word_engine" }),
-                invoke<string>("db_read", { key: "selected_intent_recognition_engine" }),
-                invoke<string>("db_read", { key: "selected_slot_extraction_engine" }),
-                invoke<string>("db_read", { key: "selected_gliner_model" }),
                 invoke<string>("db_read", { key: "selected_vosk_model" }),
 
                 invoke<string>("db_read", { key: "noise_suppression" }),
-                invoke<string>("db_read", { key: "vad" }),
+                invoke<string>("db_read", { key: "vad_backend" }),
                 invoke<string>("db_read", { key: "gain_normalizer" }),
 
                 invoke<string>("db_read", { key: "api_key__picovoice" }),
@@ -217,12 +216,9 @@
 
             selectedMicrophone = mic
             selectedWakeWordEngine = wakeWord
-            selectedIntentRecognitionEngine = intentReco
-            selectedSlotExtractionEngine = slotEngine
             selectedVoskModel = voskModel
-            selectedGlinerModel = glinerModel
             selectedNoiseSuppression = noiseSuppression
-            selectedVad = vad
+            selectedVad = (vad || "energy").toLowerCase()
             gainNormalizerEnabled = gainNormalizer === "true"
             apiKeyPicovoice = pico
             apiKeyOpenai = openai
@@ -238,25 +234,15 @@
 
 <Space h="xl" />
 
-<Notification
-    title={t('settings-beta-title')}
-    icon={QuestionMarkCircled}
-    color="blue"
-    withCloseButton={false}
+<Button
+    color="gray"
+    radius="md"
+    size="xs"
+    uppercase
+    on:click={() => showInExplorer(logFilePath)}
 >
-    {t('settings-beta-desc')}<br />
-    {t('settings-beta-feedback')} <a href={feedbackLink} target="_blank">{t('settings-beta-bot')}</a>.
-    <Space h="sm" />
-    <Button
-        color="gray"
-        radius="md"
-        size="xs"
-        uppercase
-        on:click={() => showInExplorer(logFilePath)}
-    >
-        {t('settings-open-logs')}
-    </Button>
-</Notification>
+    {t('settings-open-logs')}
+</Button>
 
 <Space h="xl" />
 
@@ -328,7 +314,7 @@
             data={[
                 { label: "Rustpotter", value: "Rustpotter" },
                 { label: "Vosk", value: "Vosk" },
-                { label: "Picovoice Porcupine", value: "Picovoice" }
+                { label: "Picovoice Porcupine", value: "Porcupine" }
             ]}
             label={t('settings-wake-word-engine')}
             description={t('settings-wake-word-desc')}
@@ -336,7 +322,7 @@
             bind:value={selectedWakeWordEngine}
         />
 
-        {#if selectedWakeWordEngine === "picovoice"}
+        {#if selectedWakeWordEngine === "Porcupine"}
             <Space h="sm" />
             <Alert title={t('settings-attention')} color="#868E96" variant="outline">
                 <Notification
@@ -364,6 +350,20 @@
         {/if}
 
         <Space h="xl" />
+        <InputWrapper label={$currentLanguage === "en" ? "Speech recognition engine" : "Движок распознавания речи"}>
+            <Text size="sm" color="gray">
+                {$currentLanguage === "en"
+                    ? "Both work offline. GigaAM recognizes Russian noticeably better, especially numbers and names; support is coming."
+                    : "Оба работают без интернета. GigaAM заметно точнее на русском, особенно на числах и названиях; поддержка в работе."}
+            </Text>
+            <Space h="xs" />
+            <select class="ai-provider" value="vosk">
+                <option value="vosk">Vosk</option>
+                <option value="gigaam" disabled>GigaAM ({$currentLanguage === "en" ? "soon" : "скоро"})</option>
+            </select>
+        </InputWrapper>
+
+        <Space h="md" />
         {#key availableVoskModels}
         <NativeSelect
             data={[
@@ -386,54 +386,6 @@
             </Alert>
         {/if}
 
-        <Space h="xl" />
-        <NativeSelect
-            data={[
-                { label: "Intent Classifier", value: "IntentClassifier" },
-                { label: "Embedding Classifier", value: "EmbeddingClassifier" }
-            ]}
-            label={t('settings-intent-engine')}
-            description={t('settings-intent-engine-desc')}
-            variant="filled"
-            bind:value={selectedIntentRecognitionEngine}
-        />
-
-        <Space h="xl" />
-        <NativeSelect
-            data={[
-                { label: t('settings-disabled'), value: "None" },
-                { label: "GLiNER (NER)", value: "GLiNER" }
-            ]}
-            label={t('settings-slot-engine')}
-            description={t('settings-slot-engine-desc')}
-            variant="filled"
-            bind:value={selectedSlotExtractionEngine}
-        />
-
-        {#if selectedSlotExtractionEngine === "GLiNER"}
-            <Space h="sm" />
-            {#key availableGlinerModels}
-            <NativeSelect
-                data={[
-                    { label: t('settings-auto-detect'), value: "" },
-                    ...availableGlinerModels
-                ]}
-                label={t('settings-gliner-model')}
-                description={t('settings-gliner-model-desc')}
-                variant="filled"
-                bind:value={selectedGlinerModel}
-            />
-            {/key}
-
-            {#if availableGlinerModels.length === 0}
-                <Space h="sm" />
-                <Alert title={t('settings-models-not-found')} color="orange" variant="outline">
-                    <Text size="sm" color="gray">
-                        {t('settings-gliner-models-hint')}
-                    </Text>
-                </Alert>
-            {/if}
-        {/if}
 
         <Space h="xl" />
         <NativeSelect
@@ -451,9 +403,9 @@
 
         <NativeSelect
             data={[
-                { label: t('settings-disabled'), value: "None" },
-                { label: "Energy", value: "Energy" },
-                { label: "Nnnoiseless", value: "Nnnoiseless" }
+                { label: t('settings-disabled'), value: "none" },
+                { label: "Energy", value: "energy" },
+                { label: "Nnnoiseless", value: "nnnoiseless" }
             ]}
             label={t('settings-vad')}
             description={t('settings-vad-desc')}
@@ -476,10 +428,25 @@
 
         <Space h="xl" />
 
+        <InputWrapper label={t('settings-ai-provider')}>
+            <Text size="sm" color="gray">{t('settings-ai-provider-desc')}</Text>
+            <Space h="xs" />
+            <select class="ai-provider" value={aiProvider} on:change={e => chooseProvider(e.currentTarget.value)}>
+                {#each AI_PROVIDERS as p}
+                    <option value={p.id}>{p.name}</option>
+                {/each}
+                <option value="custom">{$currentLanguage === "en" ? "Other" : "Другой"}</option>
+            </select>
+        </InputWrapper>
+
+        <Space h="md" />
+
         <InputWrapper label={t('settings-openai-key')}>
             <Text size="sm" color="gray">
                 {t('settings-openai-desc')}
-                <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>
+                {#if providerInfo?.keyUrl}
+                    <a href={providerInfo.keyUrl} target="_blank">{providerInfo.keyUrl.replace("https://", "")}</a>
+                {/if}
             </Text>
             <Space h="sm" />
             <Input
@@ -508,7 +475,7 @@
         <InputWrapper label={t('settings-ai-model')}>
             <Text size="sm" color="gray">{t('settings-ai-model-desc')}</Text>
             <Space h="xs" />
-            <Input variant="filled" placeholder="gpt-5.4-mini" autocomplete="off" bind:value={aiModel} />
+            <Input variant="filled" placeholder="openrouter/free" autocomplete="off" bind:value={aiModel} />
         </InputWrapper>
 
         <Space h="md" />
@@ -516,7 +483,7 @@
         <InputWrapper label={t('settings-ai-base-url')}>
             <Text size="sm" color="gray">{t('settings-ai-base-url-desc')}</Text>
             <Space h="xs" />
-            <Input variant="filled" placeholder="https://api.openai.com/v1" autocomplete="off" bind:value={aiBaseUrl} />
+            <Input variant="filled" placeholder="https://openrouter.ai/api/v1" autocomplete="off" bind:value={aiBaseUrl} />
         </InputWrapper>
 
         <Space h="md" />
@@ -677,5 +644,14 @@ $voice-max-visible: 3;
         padding: 6px 8px;
         font: inherit;
         resize: vertical;
+    }
+    .ai-provider {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 4px;
+        border: 1px solid #2c2e33;
+        background: #25262b;
+        color: #c1c2c5;
+        font-size: 14px;
     }
 </style>

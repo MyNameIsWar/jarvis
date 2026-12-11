@@ -84,6 +84,7 @@ fn main() -> Result<(), String> {
 
     // init commands
     info!("Initializing commands.");
+    commands::phrases::ensure_user_file();
     let cmds = match commands::parse_commands() {
         Ok(c) => c,
         Err(e) => {

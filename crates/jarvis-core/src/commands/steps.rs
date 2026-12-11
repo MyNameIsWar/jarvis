@@ -149,6 +149,16 @@ pub enum Step {
 
     // ### UTILITIES
     Wait { ms: u64 },
+    /// Time, date, timers, alarms, reminders and the stopwatch (see runner::clock_step)
+    Clock {
+        action: String,
+        /// duration, clock time or reminder phrase, usually "{время}"
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        value: String,
+        /// what to say when a timer or alarm goes off (default: a standard phrase)
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
     /// Wait until a window shows this text; the command stops if it does not appear in time
     WaitText {
         text: String,
