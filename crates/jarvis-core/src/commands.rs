@@ -10,6 +10,7 @@ mod structs;
 pub use structs::*;
 
 pub mod steps;
+pub mod phrases;
 pub mod laitis;
 #[cfg(feature = "steps")]
 pub mod runner;
@@ -402,9 +403,9 @@ pub fn fetch_command<'a>(
 
     for cmd_list in commands {
         for cmd in &cmd_list.commands {
-            let cmd_phrases = cmd.get_phrases(&lang);
+            let cmd_phrases = cmd.get_phrase_variants(&lang);
             
-            for cmd_phrase in cmd_phrases.iter() {
+            for (cmd_phrase, derived) in cmd_phrases.iter() {
                 let cmd_phrase_lower = cmd_phrase.trim().to_lowercase();
                 let cmd_phrase_chars: Vec<char> = cmd_phrase_lower.chars().collect();
                 
@@ -416,10 +417,14 @@ pub fn fetch_command<'a>(
                 let word_score = word_overlap_score(&phrase_words, &cmd_words);
                 
                 // combined score
-                let score = (char_ratio * 0.6) + (word_score * 0.4);
+                let mut score = (char_ratio * 0.6) + (word_score * 0.4);
+                // a phrase written in the command beats one made up from synonyms
+                if *derived {
+                    score -= 0.5;
+                }
                 
                 // early exit on perfect match
-                if score >= 99.0 {
+                if score >= 99.0 && !*derived {
                     debug!("Perfect match: '{}' -> '{}'", phrase, cmd_phrase_lower);
                     return Some((&cmd_list.path, cmd));
                 }

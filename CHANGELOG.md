@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Phrase synonyms**: "открой ютуб" also matches "включи / запусти / вруби ютуб" and so on (built-in Russian and English groups). Phrases accept alternatives "(открой|покажи) ютуб" and optional words "открой [мне] ютуб"; a phrase starting with "=" is used as written.
 - **Numbers by voice**: phrase variables get digits instead of words ("третью" → 3, "двадцать пять" → 25); the words stay in `{имя_текст}`. Works for Russian and English, cardinals and ordinals.
 - **Interrupt a reply**: saying the wake word while Jarvis reads an answer aloud stops it and listens for a new command.
 - **Clock pack**: time, date, timers ("поставь таймер на пять минут"), alarms ("разбуди меня в семь утра", "половина восьмого"), reminders ("напомни через 10 минут выключить чайник"), stopwatch. New builder step "Время, таймер, будильник". Timers live while the assistant runs.

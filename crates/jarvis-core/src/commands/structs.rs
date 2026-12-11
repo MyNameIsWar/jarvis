@@ -118,15 +118,35 @@ impl JCommand {
             return Arc::clone(cached);
         }
         
-        let result = Arc::new(self.resolve_localized(&self.phrases, lang));
+        // alternatives "(а|б)", optional "[слово]" and built-in synonyms
+        let result = Arc::new(
+            self.get_phrase_variants(lang).iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(),
+        );
         self.phrases_cache.write().insert(lang.to_string(), Arc::clone(&result));
         
         result
     }
 
-    // get all phrases (for backwards compat)
+    // expanded phrases; true marks variants added only by built-in synonyms
+    pub fn get_phrase_variants(&self, lang: &str) -> Vec<(String, bool)> {
+        let mut out: Vec<(String, bool)> = Vec::new();
+        for phrase in self.resolve_localized(&self.phrases, lang) {
+            for (variant, derived) in super::phrases::expand(&phrase, lang) {
+                match out.iter_mut().find(|(p, _)| *p == variant) {
+                    Some(existing) => existing.1 &= derived,
+                    None => out.push((variant, derived)),
+                }
+            }
+        }
+        out
+    }
+
+    // get all phrases in every language, expanded (for pattern matching)
     pub fn get_all_phrases(&self) -> Vec<String> {
-        self.phrases.values().flatten().cloned().collect()
+        self.phrases.iter()
+            .flat_map(|(lang, list)| list.iter().flat_map(move |p| super::phrases::expand(p, lang)))
+            .map(|(p, _)| p)
+            .collect()
     }
 
     // get sounds for current language
