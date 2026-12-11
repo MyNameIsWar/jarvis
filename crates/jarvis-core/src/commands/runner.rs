@@ -252,6 +252,9 @@ fn check(cond: &Step, ctx: &Ctx) -> Result<bool, String> {
                 running.iter().any(|p| process_matches(p, &a))
             }))
         }
+        Step::IfText { text, process } => {
+            super::uia::has_text(platform::window_of(&ctx.fill(process))?, &ctx.fill(text))
+        }
         Step::IfVar { name, op, value } | Step::WhileVar { name, op, value } => {
             // accept both "имя" and "{имя}"
             let left = ctx.lookup(name.trim().trim_start_matches('{').trim_end_matches('}').trim()).unwrap_or_default();
@@ -385,6 +388,25 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         }
         Step::AimCursor => super::aim::run(|t| wait_phrase(t))?,
         Step::HoverElement { name } => super::uia::hover(&ctx.fill(name))?,
+        Step::WaitText { text, process, timeout_ms } => {
+            let (text, process) = (ctx.fill(text), ctx.fill(process));
+            let deadline = std::time::Instant::now() + Duration::from_millis(*timeout_ms);
+            loop {
+                // the window may appear later, so look it up on every try
+                let found = match platform::window_of(&process) {
+                    Ok(window) => super::uia::has_text(window, &text).unwrap_or(false),
+                    Err(_) => false,
+                };
+                if found {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    let place = if process.is_empty() { "the active window".to_string() } else { process.clone() };
+                    return Err(format!("“{}” did not appear in {} within {} ms", text, place, timeout_ms));
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
 
         Step::WebOpen { url } => {
             let url = as_url(&ctx.fill(url));
@@ -421,7 +443,7 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
 
         // blocks never reach here: parse_blocks turns them into nodes
         Step::IfAppActive { .. } | Step::IfAppRunning { .. } | Step::IfSiteOpen { .. }
-        | Step::IfSiteSelection | Step::IfVar { .. } | Step::Random | Step::Repeat { .. }
+        | Step::IfSiteSelection | Step::IfText { .. } | Step::IfVar { .. } | Step::Random | Step::Repeat { .. }
         | Step::WhileVar { .. } | Step::Else | Step::End => {
             return Err(format!("unexpected `{}`", steps::step_name(step)));
         }
@@ -822,12 +844,17 @@ mod platform {
     }
 
     #[cfg(windows)]
-    pub fn show_window(process: &str) -> Result<(), String> {
+    /// Main visible window of a process (0 = the active window when `process` is empty).
+    pub fn window_of(process: &str) -> Result<isize, String> {
         use windows_sys::core::BOOL;
         use windows_sys::Win32::Foundation::{HWND, LPARAM};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+            EnumWindows, GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsWindowVisible, GW_OWNER,
         };
+
+        if process.trim().is_empty() {
+            return Ok(unsafe { GetForegroundWindow() } as isize);
+        }
 
         struct Search {
             pids: Vec<u32>,
@@ -838,7 +865,8 @@ mod platform {
             let search = &mut *(data as *mut Search);
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, &mut pid);
-            if search.pids.contains(&pid) && IsWindowVisible(hwnd) != 0 {
+            // top-level, visible, not owned by another window (skips tool windows and popups)
+            if search.pids.contains(&pid) && IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() {
                 search.found = hwnd;
                 return 0; // stop
             }
@@ -851,13 +879,39 @@ mod platform {
         }
         unsafe {
             EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
-            if search.found.is_null() {
-                return Err(format!("{} has no visible window", process));
-            }
-            ShowWindow(search.found, SW_RESTORE);
-            SetForegroundWindow(search.found);
+        }
+        if search.found.is_null() {
+            return Err(format!("{} has no visible window", process));
+        }
+        Ok(search.found as isize)
+    }
+
+    #[cfg(windows)]
+    pub fn show_window(process: &str) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+        };
+
+        if process.trim().is_empty() {
+            return Err("show_window: the program is not set".into());
+        }
+        let hwnd = window_of(process)? as HWND;
+        unsafe {
+            ShowWindow(hwnd, if IsIconic(hwnd) != 0 { SW_RESTORE } else { SW_SHOW });
+            // Windows only lets the foreground app hand focus over; a tap of Alt lifts that lock
+            keybd_event(VK_MENU as u8, 0, 0, 0);
+            keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
         }
         Ok(())
+    }
+
+    #[cfg(not(windows))]
+    pub fn window_of(process: &str) -> Result<isize, String> {
+        Err(format!("window_of({}) is only supported on Windows", process))
     }
 
     #[cfg(not(windows))]

@@ -74,6 +74,50 @@ pub fn hover(name: &str) -> Result<(), String> {
     }
 }
 
+/// Does the window (0 = the active one) show an element whose name contains `text`?
+/// Covers buttons, labels, menu items, list rows, tab titles and the window title.
+#[cfg(windows)]
+pub fn has_text(window: isize, text: &str) -> Result<bool, String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    };
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Subtree};
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    if text.trim().is_empty() {
+        return Err("the text to look for is empty".into());
+    }
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let result = (|| -> Result<bool, String> {
+            let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| format!("UI Automation: {}", e))?;
+            let hwnd = if window == 0 { GetForegroundWindow() } else { HWND(window as *mut _) };
+            let root = uia.ElementFromHandle(hwnd).map_err(|e| format!("window: {}", e))?;
+            let all = uia.CreateTrueCondition().map_err(|e| e.to_string())?;
+            let found = root.FindAll(TreeScope_Subtree, &all).map_err(|e| e.to_string())?;
+            for i in 0..found.Length().unwrap_or(0) {
+                let Ok(el) = found.GetElement(i) else { continue };
+                let Ok(name) = el.CurrentName() else { continue };
+                if score(&name.to_string(), text) >= 2 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })();
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+#[cfg(not(windows))]
+pub fn has_text(_window: isize, _text: &str) -> Result<bool, String> {
+    Err("looking for text in windows works only on Windows".into())
+}
+
 #[cfg(not(windows))]
 pub fn hover(_name: &str) -> Result<(), String> {
     Err("hovering over elements works only on Windows".into())

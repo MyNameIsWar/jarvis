@@ -78,6 +78,13 @@ pub enum Step {
     IfSiteOpen { sites: Vec<String> },
     /// Text is selected on the active web page (needs the browser extension)
     IfSiteSelection,
+    /// A window shows this text (a button, label or any element with this name; Windows UI Automation)
+    IfText {
+        text: String,
+        /// process whose window is searched, e.g. "notepad.exe"; empty = the active window
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        process: String,
+    },
     /// Compare a variable
     IfVar {
         name: String,
@@ -142,6 +149,14 @@ pub enum Step {
 
     // ### UTILITIES
     Wait { ms: u64 },
+    /// Wait until a window shows this text; the command stops if it does not appear in time
+    WaitText {
+        text: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        process: String,
+        #[serde(default = "default_wait_text_timeout")]
+        timeout_ms: u64,
+    },
     /// Wait for the next spoken phrase and store it in a variable
     WaitPhrase {
         #[serde(default = "default_phrase_var")]
@@ -241,19 +256,20 @@ fn default_phrase_var() -> String { "фраза".to_string() }
 fn default_text_var() -> String { "текст".to_string() }
 fn default_answer_var() -> String { "ответ".to_string() }
 fn default_wait_phrase_timeout() -> u64 { 10_000 }
+fn default_wait_text_timeout() -> u64 { 10_000 }
 
 impl Step {
     pub fn opens_block(&self) -> bool {
         matches!(self,
             Step::IfAppActive { .. } | Step::IfAppRunning { .. } | Step::IfSiteOpen { .. }
-            | Step::IfSiteSelection | Step::IfVar { .. } | Step::Random
+            | Step::IfSiteSelection | Step::IfText { .. } | Step::IfVar { .. } | Step::Random
             | Step::Repeat { .. } | Step::WhileVar { .. })
     }
 
     pub fn is_condition(&self) -> bool {
         matches!(self,
             Step::IfAppActive { .. } | Step::IfAppRunning { .. } | Step::IfSiteOpen { .. }
-            | Step::IfSiteSelection | Step::IfVar { .. })
+            | Step::IfSiteSelection | Step::IfText { .. } | Step::IfVar { .. })
     }
 }
 

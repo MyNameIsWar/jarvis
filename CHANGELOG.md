@@ -1,0 +1,32 @@
+# Changelog
+
+## Unreleased
+
+- New builder steps: **Wait for text in window** (waits until a button or label with the text appears in a program's window, stops the command if it does not) and the condition **If window shows text**. Both use Windows UI Automation.
+- **Show window** now finds the program's main window more reliably and is allowed to take the focus from another app.
+
+## 0.3.0
+
+Everything below arrived in one squashed commit, "Сборка на Windows с чистого клона + CI (#1)" (PRs #1–#9).
+
+### Windows build and installer
+- Builds from a clean clone on Windows; CI builds and tests every push.
+- NSIS installer (Russian and English) with a "Delete user commands" box in the uninstaller.
+- Quick patch (`Jarvis-patch.zip`, about 40 MB instead of ~200 MB) with `update.cmd`.
+- Jarvis updates itself: it checks the latest GitHub release and installs the patch, or the full installer when the release notes say `[installer]`. A `v1.2.3` tag builds and publishes a release with that version.
+- PvRecorder DLL loading fixed; Ukrainian removed (Russian and English only).
+
+### Command builder
+- Visual builder for commands: conditions (active/running program, open site, selected text, variables), loops, random, actions (open, close, show window, HTTP, .bat, say, play sound, run another phrase), utilities (wait, wait for a phrase, schedule, variables, notifications, ask AI), input (keys, recorded shortcuts, mouse, scroll, typing, cursor grid, hover over element) and web steps through the browser extension.
+- Packs: create, rename, enable/disable, cut/copy/paste commands; a code view for command.toml and scripts; user packs live in `%APPDATA%\io.github.mynameiswar.jarvis\commands`.
+- Import from a Laitis `Save.json`.
+- Keys are sent as virtual keys, so shortcuts work in any keyboard layout; steps can be reordered by dragging.
+
+### Browser extension
+- Chrome, Edge, Yandex Browser and Opera; talks to Jarvis through native messaging, with a local WebSocket as a fallback.
+
+### AI
+- When no command matches, Jarvis asks ChatGPT (or any OpenAI-compatible server, such as Ollama or LM Studio) and reads the answer aloud.
+
+### Interface
+- Starts the assistant by itself; the reactor follows the Windows accent color; the window fits the screen height; a 📜 button opens the live log; the assistant itself runs without a console window.

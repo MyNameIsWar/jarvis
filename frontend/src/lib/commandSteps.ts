@@ -119,6 +119,15 @@ export const STEPS: StepDef[] = [
         fields: [], defaults: {},
     },
     {
+        do: "if_text", group: "conditions", icon: "{", block: true,
+        label: { ru: "Если в окне есть надпись", en: "If window shows text" },
+        help: { ru: "Выполняет блок, если в окне программы есть кнопка, надпись или пункт с таким текстом (достаточно части). Без программы проверяется активное окно.", en: "Runs the block if the program's window has a button, label or item with this text (a part is enough). Without a program, the active window is checked." },
+        fields: [
+            { key: "text", type: "text", label: { ru: "Надпись", en: "Text" }, placeholder: "Готово" },
+            { key: "process", type: "text", label: { ru: "Окно программы", en: "Program window" }, placeholder: "notepad.exe" },
+        ], defaults: { text: "", process: "" },
+    },
+    {
         do: "if_var", group: "conditions", icon: "{", block: true,
         label: { ru: "Если значение переменной", en: "If variable value" },
         help: { ru: "Сравнивает переменную со значением. Сравнение без учёта регистра, «больше/меньше» работают с числами.", en: "Compares a variable with a value. Case-insensitive; greater/less compare numbers." },
@@ -231,6 +240,16 @@ export const STEPS: StepDef[] = [
         label: { ru: "Подождать", en: "Wait" },
         help: { ru: "Пауза перед следующим шагом, в миллисекундах (1000 = 1 секунда).", en: "Pause before the next step, in milliseconds (1000 = 1 second)." },
         fields: [{ key: "ms", type: "number", label: { ru: "мс", en: "ms" } }], defaults: { ms: 1000 },
+    },
+    {
+        do: "wait_text", group: "utilities", icon: "⏳",
+        label: { ru: "Ждать надпись в окне", en: "Wait for text in window" },
+        help: { ru: "Ждёт, пока в окне программы появится кнопка или надпись с таким текстом (достаточно части), и только потом идёт дальше. Если за отведённое время не появилась, команда останавливается. Без программы смотрит в активное окно.", en: "Waits until the program's window shows a button or label with this text (a part is enough), then goes on. If it does not appear in time, the command stops. Without a program, the active window is watched." },
+        fields: [
+            { key: "text", type: "text", label: { ru: "Надпись", en: "Text" }, placeholder: "Готово" },
+            { key: "process", type: "text", label: { ru: "Окно программы", en: "Program window" }, placeholder: "notepad.exe" },
+            { key: "timeout_ms", type: "number", label: { ru: "Ждать не дольше, мс", en: "Timeout, ms" } },
+        ], defaults: { text: "", process: "", timeout_ms: 10000 },
     },
     {
         do: "wait_phrase", group: "utilities", icon: "⏭",
