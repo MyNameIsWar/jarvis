@@ -133,8 +133,6 @@ notification-assistant-started = Ассистент запущен
 notification-assistant-stopped = Ассистент остановлен
 
 # SLOTS EXTRACTION
-    Выберите вариант модели.
-    Квантизированные модели (int8, uint8) быстрее, но менее точны.
 
 # ETC
 search-error-not-running = Ассистент не запущен

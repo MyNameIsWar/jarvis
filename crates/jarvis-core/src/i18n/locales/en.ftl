@@ -133,8 +133,6 @@ notification-assistant-started = Assistant started
 notification-assistant-stopped = Assistant stopped
 
 # SLOTS EXTRACTION
-    Select model variant.
-    Smaller quantized models (int8, uint8) are faster but less accurate.
 
 # ETC
 search-error-not-running = Assistant is not running
