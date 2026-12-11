@@ -56,9 +56,16 @@ pub fn init_blocking(settings: SettingsManager) {
 
     #[cfg(target_os = "windows")]
     {
+        let mut last_sync = std::time::Instant::now();
         loop {
             if let Ok(event) = menu_channel.try_recv() {
                 handle_menu_event(&event, &settings, &tray_state);
+            }
+
+            // the GUI saves settings from its own process: pick them up and show them in the menu
+            if last_sync.elapsed() >= std::time::Duration::from_secs(1) {
+                last_sync = std::time::Instant::now();
+                sync_from_gui(&settings, &tray_state);
             }
             
             // pump Windows messages
@@ -154,6 +161,31 @@ fn handle_menu_event(event: &MenuEvent, settings: &SettingsManager, tray_state: 
 }
 
 // HELPERS
+
+fn sync_from_gui(settings: &SettingsManager, tray_state: &menu::TrayState) {
+    type Seen = Option<(Option<String>, Option<String>)>;
+    static SEEN: parking_lot::Mutex<Seen> = parking_lot::Mutex::new(None);
+
+    let changed = settings.sync();
+    let now = (settings.read("language"), settings.read("assistant_voice"));
+    let prev = SEEN.lock().replace(now.clone());
+    if !changed && prev.as_ref() == Some(&now) {
+        return;
+    }
+    tray_state.refresh(settings);
+
+    let Some((prev_lang, prev_voice)) = prev else { return };
+    if prev_lang != now.0 {
+        if let Some(lang) = &now.0 {
+            i18n::set_language(lang);
+        }
+    }
+    if prev_voice != now.1 {
+        if let Some(voice) = &now.1 {
+            voices::set_current_voice(voice);
+        }
+    }
+}
 
 fn load_icon_from_bytes(bytes: &[u8]) -> tray_icon::Icon {
     let image = image::load_from_memory(bytes)
