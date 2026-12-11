@@ -106,14 +106,16 @@ settings-models-not-found = Модели не найдены
 settings-models-hint = Поместите модели Vosk в папку resources/vosk
 
 # settings - openai
-settings-openai-key = Ключ OpenAI
-settings-openai-desc = Нужен для ответов ChatGPT и шага «Спросить ИИ». Ключ хранится только на этом компьютере. Получить ключ:
+settings-openai-key = Ключ ИИ-сервиса
+settings-openai-desc = Нужен для ответов ИИ и шага «Спросить ИИ». Ключ хранится только на этом компьютере. Получить ключ:
+settings-ai-provider = Сервис ИИ
+settings-ai-provider-desc = OpenRouter даёт бесплатные модели (нужен только ключ). Polza AI работает из России без VPN и принимает российские карты. Ollama и LM Studio работают на этом компьютере без интернета и без ключа.
 settings-ai-fallback = Отвечать с помощью ИИ
 settings-ai-fallback-desc = Если фраза не подошла ни к одной команде, Джарвис спросит ИИ и зачитает ответ.
 settings-ai-model = Модель
-settings-ai-model-desc = Пусто — gpt-5.4-mini. Для другого сервиса укажите его модель, например llama3.1.
+settings-ai-model-desc = Пусто — openrouter/free (случайная бесплатная модель OpenRouter). Для другого сервиса укажите его модель, например openai/gpt-4o или llama3.1.
 settings-ai-base-url = Адрес сервера
-settings-ai-base-url-desc = Пусто — OpenAI. Подойдёт любой совместимый сервер: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Для локального сервера ключ не нужен.
+settings-ai-base-url-desc = Пусто — OpenRouter. Подойдёт любой совместимый сервер: Ollama (http://localhost:11434/v1), LM Studio (http://localhost:1234/v1), OpenRouter. Для локального сервера ключ не нужен.
 settings-ai-prompt = Инструкция для ИИ
 settings-ai-prompt-desc = Пусто — встроенная: отвечать кратко и без оформления, чтобы ответ было удобно слушать.
 

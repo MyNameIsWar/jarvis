@@ -68,6 +68,7 @@ fn main() {
             // etc
             tauri_commands::get_app_version,
             tauri_commands::open_log_terminal,
+            tauri_commands::restart_jarvis_app,
             tauri_commands::fit_window,
             tauri_commands::get_accent_color,
             tauri_commands::get_author_name,

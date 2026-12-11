@@ -38,6 +38,17 @@ pub struct VoiceReactions {
     pub greet_evening: Vec<String>,
     #[serde(default)]
     pub greet_night: Vec<String>,
+
+    // spoken greeting lines (Windows voice) for packs without recorded time-of-day greetings;
+    // {время} and {дата} are filled in. Empty = built-in lines, ["-"] = no spoken line.
+    #[serde(default)]
+    pub greet_say_morning: Vec<String>,
+    #[serde(default)]
+    pub greet_say_day: Vec<String>,
+    #[serde(default)]
+    pub greet_say_evening: Vec<String>,
+    #[serde(default)]
+    pub greet_say_night: Vec<String>,
     
     // wake word detected
     #[serde(default)]

@@ -43,6 +43,43 @@ pub fn while_speaking<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+// ### INTERRUPTING A REPLY
+//
+// Saying the wake word while Jarvis reads a long answer stops the speech.
+// Text-to-speech runs in a child process; its PID is kept here so it can be killed.
+
+static TTS_PID: Lazy<Mutex<Option<u32>>> = Lazy::new(|| Mutex::new(None));
+
+/// Text-to-speech is running (not just a short reply sound), so the reply can be interrupted.
+pub fn is_reading_aloud() -> bool {
+    SPEAKING_OPEN.load(Ordering::SeqCst) > 0 && TTS_PID.lock().is_some()
+}
+
+pub fn set_tts_process(pid: Option<u32>) {
+    *TTS_PID.lock() = pid;
+}
+
+/// Stop the text that is being read aloud right now.
+pub fn interrupt_speech() {
+    if let Some(pid) = TTS_PID.lock().take() {
+        info!("Interrupting speech (pid {})", pid);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+        #[cfg(unix)]
+        {
+            let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+        }
+    }
+    *SPEAKING_UNTIL.lock() = Instant::now();
+}
+
 /// Length of a PCM WAV file from its header; other formats get a safe guess.
 fn sound_duration(path: &PathBuf) -> Duration {
     use std::io::Read;

@@ -5,7 +5,7 @@
     import { setTimeout } from "worker-timers"
 
     import { showInExplorer } from "@/functions"
-    import { appInfo, assistantVoice, translations, translate } from "@/stores"
+    import { appInfo, assistantVoice, currentLanguage, translations, translate } from "@/stores"
 
     import HDivider from "@/components/elements/HDivider.svelte"
     import Footer from "@/components/Footer.svelte"
@@ -86,6 +86,25 @@
     let apiKeyOpenai = ""
     let aiModel = ""
     let aiBaseUrl = ""
+
+    // ready-made AI services: choosing one fills the server address and the model
+    const AI_PROVIDERS = [
+        { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "openrouter/free", keyUrl: "https://openrouter.ai/keys" },
+        { id: "polza", name: "Polza AI", url: "https://polza.ai/api/v1", model: "openai/gpt-4o", keyUrl: "https://polza.ai" },
+        { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-5.4-mini", keyUrl: "https://platform.openai.com/api-keys" },
+        { id: "ollama", name: "Ollama", url: "http://localhost:11434/v1", model: "llama3.1", keyUrl: "" },
+        { id: "lmstudio", name: "LM Studio", url: "http://localhost:1234/v1", model: "", keyUrl: "" },
+    ]
+    $: aiProvider = aiBaseUrl.trim() === ""
+        ? "openrouter"
+        : (AI_PROVIDERS.find(p => p.url === aiBaseUrl.trim().replace(/\/+$/, ""))?.id ?? "custom")
+    $: providerInfo = AI_PROVIDERS.find(p => p.id === aiProvider)
+    function chooseProvider(id: string) {
+        const p = AI_PROVIDERS.find(x => x.id === id)
+        if (!p) { aiBaseUrl = aiBaseUrl || "http://"; return }
+        aiBaseUrl = p.url
+        aiModel = p.model
+    }
     let aiFallback = true
     let aiSystemPrompt = ""
 
@@ -364,6 +383,20 @@
         {/if}
 
         <Space h="xl" />
+        <InputWrapper label={$currentLanguage === "en" ? "Speech recognition engine" : "Движок распознавания речи"}>
+            <Text size="sm" color="gray">
+                {$currentLanguage === "en"
+                    ? "Both work offline. GigaAM recognizes Russian noticeably better, especially numbers and names; support is coming."
+                    : "Оба работают без интернета. GigaAM заметно точнее на русском, особенно на числах и названиях; поддержка в работе."}
+            </Text>
+            <Space h="xs" />
+            <select class="ai-provider" value="vosk">
+                <option value="vosk">Vosk</option>
+                <option value="gigaam" disabled>GigaAM ({$currentLanguage === "en" ? "soon" : "скоро"})</option>
+            </select>
+        </InputWrapper>
+
+        <Space h="md" />
         {#key availableVoskModels}
         <NativeSelect
             data={[
@@ -476,10 +509,25 @@
 
         <Space h="xl" />
 
+        <InputWrapper label={t('settings-ai-provider')}>
+            <Text size="sm" color="gray">{t('settings-ai-provider-desc')}</Text>
+            <Space h="xs" />
+            <select class="ai-provider" value={aiProvider} on:change={e => chooseProvider(e.currentTarget.value)}>
+                {#each AI_PROVIDERS as p}
+                    <option value={p.id}>{p.name}</option>
+                {/each}
+                <option value="custom">{$currentLanguage === "en" ? "Other" : "Другой"}</option>
+            </select>
+        </InputWrapper>
+
+        <Space h="md" />
+
         <InputWrapper label={t('settings-openai-key')}>
             <Text size="sm" color="gray">
                 {t('settings-openai-desc')}
-                <a href="https://platform.openai.com/api-keys" target="_blank">platform.openai.com</a>
+                {#if providerInfo?.keyUrl}
+                    <a href={providerInfo.keyUrl} target="_blank">{providerInfo.keyUrl.replace("https://", "")}</a>
+                {/if}
             </Text>
             <Space h="sm" />
             <Input
@@ -508,7 +556,7 @@
         <InputWrapper label={t('settings-ai-model')}>
             <Text size="sm" color="gray">{t('settings-ai-model-desc')}</Text>
             <Space h="xs" />
-            <Input variant="filled" placeholder="gpt-5.4-mini" autocomplete="off" bind:value={aiModel} />
+            <Input variant="filled" placeholder="openrouter/free" autocomplete="off" bind:value={aiModel} />
         </InputWrapper>
 
         <Space h="md" />
@@ -516,7 +564,7 @@
         <InputWrapper label={t('settings-ai-base-url')}>
             <Text size="sm" color="gray">{t('settings-ai-base-url-desc')}</Text>
             <Space h="xs" />
-            <Input variant="filled" placeholder="https://api.openai.com/v1" autocomplete="off" bind:value={aiBaseUrl} />
+            <Input variant="filled" placeholder="https://openrouter.ai/api/v1" autocomplete="off" bind:value={aiBaseUrl} />
         </InputWrapper>
 
         <Space h="md" />
@@ -677,5 +725,14 @@ $voice-max-visible: 3;
         padding: 6px 8px;
         font: inherit;
         resize: vertical;
+    }
+    .ai-provider {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 4px;
+        border: 1px solid #2c2e33;
+        background: #25262b;
+        color: #c1c2c5;
+        font-size: 14px;
     }
 </style>
