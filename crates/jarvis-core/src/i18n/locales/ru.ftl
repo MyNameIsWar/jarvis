@@ -82,11 +82,6 @@ settings-back = Назад
 settings-enabled = Включено
 settings-disabled = Отключено
 
-# settings - beta notice
-settings-beta-title = БЕТА версия!
-settings-beta-desc = Часть функций может работать некорректно.
-settings-beta-feedback = Сообщайте обо всех найденных багах в
-settings-beta-bot = наш телеграм бот
 settings-open-logs = Открыть папку с логами
 
 # settings - picovoice

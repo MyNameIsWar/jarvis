@@ -29,7 +29,6 @@
         Cube,
         Code,
         Gear,
-        QuestionMarkCircled,
         CrossCircled
     } from "radix-icons-svelte"
 
@@ -113,10 +112,8 @@
         voiceVal = value
     })
 
-    let feedbackLink = ""
     let logFilePath = ""
     appInfo.subscribe(info => {
-        feedbackLink = info.feedbackLink
         logFilePath = info.logFilePath
     })
 
@@ -257,25 +254,15 @@
 
 <Space h="xl" />
 
-<Notification
-    title={t('settings-beta-title')}
-    icon={QuestionMarkCircled}
-    color="blue"
-    withCloseButton={false}
+<Button
+    color="gray"
+    radius="md"
+    size="xs"
+    uppercase
+    on:click={() => showInExplorer(logFilePath)}
 >
-    {t('settings-beta-desc')}<br />
-    {t('settings-beta-feedback')} <a href={feedbackLink} target="_blank">{t('settings-beta-bot')}</a>.
-    <Space h="sm" />
-    <Button
-        color="gray"
-        radius="md"
-        size="xs"
-        uppercase
-        on:click={() => showInExplorer(logFilePath)}
-    >
-        {t('settings-open-logs')}
-    </Button>
-</Notification>
+    {t('settings-open-logs')}
+</Button>
 
 <Space h="xl" />
 
