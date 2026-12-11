@@ -67,8 +67,6 @@ settings-voice-desc =
 settings-wake-word-engine = Движок активации
 settings-wake-word-desc = Выберите нейросеть для распознавания активационной фразы.
 settings-stt-engine = Распознавание речи
-settings-intent-engine = Определение намерения
-settings-intent-engine-desc = Выберите нейросеть для распознавания команд.
 settings-noise-suppression = Шумоподавление
 settings-noise-suppression-desc = Уменьшает фоновый шум. Может негативно влиять на распознавание.
 settings-vad = Определение голоса (VAD)
@@ -135,13 +133,8 @@ notification-assistant-started = Ассистент запущен
 notification-assistant-stopped = Ассистент остановлен
 
 # SLOTS EXTRACTION
-settings-slot-engine = Извлечение параметров
-settings-slot-engine-desc = Извлекает параметры из голосовых команд (напр. название города, число).
-settings-gliner-model = Модель GLiNER ONNX
-settings-gliner-model-desc =
     Выберите вариант модели.
     Квантизированные модели (int8, uint8) быстрее, но менее точны.
-settings-gliner-models-hint = Модели GLiNER не найдены.
 
 # ETC
 search-error-not-running = Ассистент не запущен

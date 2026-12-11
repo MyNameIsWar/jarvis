@@ -67,8 +67,6 @@ settings-voice-desc =
 settings-wake-word-engine = Wake word engine
 settings-wake-word-desc = Choose the engine for wake word recognition.
 settings-stt-engine = Speech recognition
-settings-intent-engine = Intent recognition
-settings-intent-engine-desc = Select neural network for command recognition.
 settings-noise-suppression = Noise suppression
 settings-noise-suppression-desc = Reduces background noise. May negatively affect recognition.
 settings-vad = Voice detection (VAD)
@@ -135,13 +133,8 @@ notification-assistant-started = Assistant started
 notification-assistant-stopped = Assistant stopped
 
 # SLOTS EXTRACTION
-settings-slot-engine = Slot extraction
-settings-slot-engine-desc = Extract parameters from voice commands (e.g. city name, number).
-settings-gliner-model = GLiNER ONNX model
-settings-gliner-model-desc =
     Select model variant.
     Smaller quantized models (int8, uint8) are faster but less accurate.
-settings-gliner-models-hint = No GLiNER models found.
 
 # ETC
 search-error-not-running = Assistant is not running
