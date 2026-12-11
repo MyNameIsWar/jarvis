@@ -5,8 +5,83 @@
 // A phrase starting with "=" is taken literally: no synonyms are added to it
 // (alternatives and optional words still work).
 // Placeholders like {name} are never touched.
+// The user adds own groups in commands/synonyms.toml (created on first run).
+
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use parking_lot::Mutex;
+use serde::Deserialize;
 
 const MAX_VARIANTS: usize = 64;
+
+pub const SYNONYMS_FILE: &str = "synonyms.toml";
+
+const SYNONYMS_TEMPLATE: &str = r#"# Свои синонимы для фраз команд / Your own phrase synonyms.
+# Каждая строка в [ ] - группа взаимозаменяемых слов. Если слово уже есть во
+# встроенной группе (открой, включи, запусти ...), группы объединяются.
+# Each [ ] line is a group of interchangeable words; groups sharing a word with
+# a built-in group are merged with it.
+# Изменения подхватываются сами через пару секунд.
+
+ru = [
+    # ["открой", "зайди"],
+    # ["ютуб", "youtube"],
+]
+
+en = [
+    # ["open", "go to"],
+]
+"#;
+
+#[derive(Deserialize, Default)]
+struct UserSynonyms {
+    #[serde(default)]
+    ru: Vec<Vec<String>>,
+    #[serde(default)]
+    en: Vec<Vec<String>>,
+}
+
+static USER: Mutex<Option<(Option<SystemTime>, std::sync::Arc<UserSynonyms>)>> = Mutex::new(None);
+
+fn user_file() -> Option<PathBuf> {
+    super::user_dir().map(|d| d.join(SYNONYMS_FILE))
+}
+
+/// Create commands/synonyms.toml with examples if it does not exist yet.
+pub fn ensure_user_file() {
+    if let Some(path) = user_file() {
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&path, SYNONYMS_TEMPLATE);
+        }
+    }
+}
+
+fn user_synonyms() -> std::sync::Arc<UserSynonyms> {
+    let Some(path) = user_file() else { return Default::default() };
+    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let mut cache = USER.lock();
+    if let Some((cached_mtime, data)) = cache.as_ref() {
+        if *cached_mtime == mtime {
+            return data.clone();
+        }
+    }
+    let data = std::fs::read_to_string(&path).ok()
+        .and_then(|text| match toml::from_str::<UserSynonyms>(text.trim_start_matches('\u{feff}')) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                warn!("{}: {}", path.display(), e);
+                None
+            }
+        })
+        .unwrap_or_default();
+    let data = std::sync::Arc::new(data);
+    *cache = Some((mtime, data.clone()));
+    data
+}
 
 // groups of interchangeable words; a word of a phrase found in a group is
 // replaced by every other word of that group
@@ -132,24 +207,52 @@ fn split_top(inner: &str) -> Vec<String> {
     parts.into_iter().map(|p| p.trim().to_string()).collect()
 }
 
-fn groups(lang: &str) -> &'static [&'static [&'static str]] {
+fn builtin_groups(lang: &str) -> &'static [&'static [&'static str]] {
     if lang == "en" { EN_GROUPS } else { RU_GROUPS }
+}
+
+// every word interchangeable with `word`: built-in and user groups that contain
+// it, merged (so a user group can extend a built-in one)
+fn synonyms_of(word: &str, user: &UserSynonyms, lang: &str) -> Vec<String> {
+    let user_groups = if lang == "en" { &user.en } else { &user.ru };
+    let mut all: Vec<String> = vec![word.to_string()];
+    // grow until no group adds anything new
+    loop {
+        let before = all.len();
+        let groups = builtin_groups(lang).iter()
+            .map(|g| g.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+            .chain(user_groups.iter().map(|g| g.iter().map(|w| w.trim().to_lowercase()).collect()));
+        for group in groups {
+            if group.iter().any(|w| all.contains(w)) {
+                for w in group {
+                    if !w.is_empty() && !all.contains(&w) {
+                        all.push(w);
+                    }
+                }
+            }
+        }
+        if all.len() == before {
+            break;
+        }
+    }
+    all.remove(0);
+    all
 }
 
 // variants of `phrase` with one word swapped for each of its synonyms
 fn synonyms(phrase: &str, lang: &str) -> Vec<String> {
+    synonyms_with(phrase, lang, &user_synonyms())
+}
+
+fn synonyms_with(phrase: &str, lang: &str, user: &UserSynonyms) -> Vec<String> {
     let words: Vec<&str> = phrase.split_whitespace().collect();
     let mut out = Vec::new();
     for (i, word) in words.iter().enumerate() {
         if word.contains('{') {
             continue;
         }
-        let lower = word.to_lowercase();
-        let Some(group) = groups(lang).iter().find(|g| g.contains(&lower.as_str())) else {
-            continue;
-        };
-        for synonym in group.iter().filter(|s| **s != lower) {
-            let mut swapped = words.clone();
+        for synonym in synonyms_of(&word.to_lowercase(), user, lang) {
+            let mut swapped: Vec<String> = words.iter().map(|w| w.to_string()).collect();
             swapped[i] = synonym;
             out.push(swapped.join(" "));
         }
@@ -192,6 +295,24 @@ mod tests {
         // placeholders and literal phrases are kept as written
         assert_eq!(phrases("={открой} ютуб", "ru"), vec!["{открой} ютуб"]);
         assert_eq!(phrases("=открой ютуб", "ru"), vec!["открой ютуб"]);
+    }
+
+    #[test]
+    fn user_groups_extend_builtin_ones() {
+        let user = UserSynonyms {
+            ru: vec![vec!["открой".into(), "зайди на".into()], vec!["ютуб".into(), "youtube".into()]],
+            en: vec![],
+        };
+        let all = synonyms_with("открой ютуб", "ru", &user);
+        assert!(all.contains(&"зайди на ютуб".to_string()));
+        assert!(all.contains(&"включи ютуб".to_string()));
+        assert!(all.contains(&"открой youtube".to_string()));
+    }
+
+    #[test]
+    fn template_parses() {
+        let t: UserSynonyms = toml::from_str(SYNONYMS_TEMPLATE).unwrap();
+        assert!(t.ru.is_empty() && t.en.is_empty());
     }
 
     #[test]

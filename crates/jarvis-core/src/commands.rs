@@ -192,6 +192,7 @@ pub fn user_files_fingerprint() -> u64 {
         }
     };
     stamp(&dir.join(PACKS_STATE_FILE), &mut hasher);
+    stamp(&dir.join(phrases::SYNONYMS_FILE), &mut hasher);
     if let Ok(entries) = fs::read_dir(&dir) {
         let mut packs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
         packs.sort();
