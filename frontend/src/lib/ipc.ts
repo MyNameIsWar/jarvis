@@ -2,6 +2,9 @@ import { writable, get } from "svelte/store"
 import { invoke } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 
+// bumped when the tray asks to show the settings page
+export const openSettingsRequest = writable(0)
+
 // ### IPC STORES ###
 
 export type JarvisState = "disconnected" | "idle" | "listening" | "processing"
@@ -138,6 +141,11 @@ function handleEvent(data: any) {
 
         case "pong":
             // connection verified
+            break
+
+        case "open_settings":
+            revealWindow()
+            openSettingsRequest.update(n => n + 1)
             break
 
         case "reveal_window":

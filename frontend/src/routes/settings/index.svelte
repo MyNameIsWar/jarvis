@@ -77,6 +77,46 @@
     let selectedNoiseSuppression = ""
     let selectedVad = ""
     let gainNormalizerEnabled = false
+    let micGain = 100
+    let hotkeyEnabled = false
+    let hotkey = "ctrl+alt+j"
+    let recordingHotkey = false
+
+    // record the hotkey by pressing it (same names as in the command builder)
+    function hotkeyKeydown(e: KeyboardEvent) {
+        if (!recordingHotkey) return
+        e.preventDefault()
+        e.stopPropagation()
+        const mods = ["Control", "Alt", "Shift", "Meta"]
+        if (mods.includes(e.key)) return
+        if (e.key === "Escape") { recordingHotkey = false; return }
+        const parts: string[] = []
+        if (e.ctrlKey) parts.push("ctrl")
+        if (e.altKey) parts.push("alt")
+        if (e.shiftKey) parts.push("shift")
+        if (e.metaKey) parts.push("win")
+        let key = e.code
+        if (key.startsWith("Key")) key = key.slice(3).toLowerCase()
+        else if (key.startsWith("Digit")) key = key.slice(5)
+        else if (key.startsWith("Numpad") && /\d$/.test(key)) key = "num" + key.slice(6)
+        else if (/^F\d+$/.test(key)) key = key.toLowerCase()
+        else {
+            const named: Record<string, string> = {
+                Space: "space", Enter: "enter", Tab: "tab", Backspace: "backspace", Insert: "insert",
+                Delete: "delete", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+                ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Pause: "pause",
+                ScrollLock: "scrolllock", CapsLock: "capslock", PrintScreen: "printscreen",
+                ContextMenu: "menu", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[",
+                BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",",
+                Period: ".", Slash: "/",
+            }
+            key = named[key] ?? ""
+        }
+        if (!key) return
+        parts.push(key)
+        hotkey = parts.join("+")
+        recordingHotkey = false
+    }
     let apiKeyPicovoice = ""
     let apiKeyOpenai = ""
     let aiModel = ""
@@ -128,6 +168,9 @@
                 invoke("db_write", { key: "noise_suppression", val: selectedNoiseSuppression }),
                 invoke("db_write", { key: "vad_backend", val: selectedVad }),
                 invoke("db_write", { key: "gain_normalizer", val: gainNormalizerEnabled.toString() }),
+                invoke("db_write", { key: "mic_gain", val: String(micGain) }),
+                invoke("db_write", { key: "hotkey_enabled", val: hotkeyEnabled.toString() }),
+                invoke("db_write", { key: "hotkey", val: hotkey }),
 
                 invoke("db_write", { key: "api_key__picovoice", val: apiKeyPicovoice }),
                 invoke("db_write", { key: "api_key__openai", val: apiKeyOpenai }),
@@ -197,7 +240,8 @@
             // load settings from db
             const [mic, wakeWord, voskModel,
                    noiseSuppression, vad, gainNormalizer,
-                   pico, openai, model, baseUrl, fallback, systemPrompt] = await Promise.all([
+                   pico, openai, model, baseUrl, fallback, systemPrompt,
+                   gain, hkEnabled, hk] = await Promise.all([
                 invoke<string>("db_read", { key: "selected_microphone" }),
                 invoke<string>("db_read", { key: "selected_wake_word_engine" }),
                 invoke<string>("db_read", { key: "selected_vosk_model" }),
@@ -211,8 +255,15 @@
                 invoke<string>("db_read", { key: "ai_model" }),
                 invoke<string>("db_read", { key: "ai_base_url" }),
                 invoke<string>("db_read", { key: "ai_fallback" }),
-                invoke<string>("db_read", { key: "ai_system_prompt" })
+                invoke<string>("db_read", { key: "ai_system_prompt" }),
+                invoke<string>("db_read", { key: "mic_gain" }),
+                invoke<string>("db_read", { key: "hotkey_enabled" }),
+                invoke<string>("db_read", { key: "hotkey" })
             ])
+
+            micGain = parseInt(gain) || 100
+            hotkeyEnabled = hkEnabled === "true"
+            hotkey = hk || "ctrl+alt+j"
 
             selectedMicrophone = mic
             selectedWakeWordEngine = wakeWord
@@ -306,6 +357,43 @@
             variant="filled"
             bind:value={selectedMicrophone}
         />
+
+        <Space h="xl" />
+        <InputWrapper label={t('settings-mic-gain')}>
+            <Text size="sm" color="gray">{t('settings-mic-gain-desc')}</Text>
+            <Space h="xs" />
+            <div class="gain-row">
+                <input type="range" min="25" max="400" step="5" bind:value={micGain} />
+                <span class="gain-value">{micGain}%</span>
+                {#if micGain !== 100}
+                    <button class="link-btn" on:click={() => (micGain = 100)}>{t('settings-mic-gain-reset')}</button>
+                {/if}
+            </div>
+        </InputWrapper>
+
+        <Space h="xl" />
+        <InputWrapper label={t('settings-hotkey')}>
+            <Text size="sm" color="gray">{t('settings-hotkey-desc')}</Text>
+            <Space h="xs" />
+            <Switch
+                label={hotkeyEnabled ? t('settings-enabled') : t('settings-disabled')}
+                bind:checked={hotkeyEnabled}
+            />
+            {#if hotkeyEnabled}
+                <Space h="xs" />
+                <div class="gain-row">
+                    <button
+                        class="hotkey-box"
+                        class:recording={recordingHotkey}
+                        on:click={() => (recordingHotkey = !recordingHotkey)}
+                        on:keydown={hotkeyKeydown}
+                        on:blur={() => (recordingHotkey = false)}
+                    >
+                        {recordingHotkey ? t('settings-hotkey-press') : hotkey}
+                    </button>
+                </div>
+            {/if}
+        </InputWrapper>
     </Tabs.Tab>
 
     <Tabs.Tab label={t('settings-neural-networks')} icon={Cube}>
@@ -653,5 +741,29 @@ $voice-max-visible: 3;
         background: #25262b;
         color: #c1c2c5;
         font-size: 14px;
+    }
+
+    .gain-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        input[type="range"] { flex: 1; accent-color: var(--accent, #3a8ee6); }
+    }
+    .gain-value { min-width: 48px; text-align: right; color: #c1c2c5; font-size: 14px; }
+    .link-btn {
+        background: none; border: none; color: #8ab4f8; cursor: pointer; font-size: 13px; padding: 0;
+    }
+    .hotkey-box {
+        min-width: 180px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid #373a40;
+        background: #25262b;
+        color: #c1c2c5;
+        font-family: monospace;
+        font-size: 14px;
+        cursor: pointer;
+        text-align: left;
+        &.recording { border-color: #e03131; color: #ff8787; }
     }
 </style>

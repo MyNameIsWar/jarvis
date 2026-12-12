@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Microphone sensitivity** slider in Settings → Devices (25–400%), applied live.
+- **Activation hotkey** (optional, off by default): starts listening without the wake word and stops a reply being read aloud. The combination is recorded by pressing it in Settings → Devices.
+- **Tray "Settings"** opens the settings page, not just the main window.
 - **Phrase synonyms**: "открой ютуб" also matches "включи / запусти / вруби ютуб" and so on (built-in Russian and English groups). Phrases accept alternatives "(открой|покажи) ютуб" and optional words "открой [мне] ютуб"; a phrase starting with "=" is used as written. Own groups go to `commands/synonyms.toml` in the config folder and apply without a restart.
 - **Numbers by voice**: phrase variables get digits instead of words ("третью" → 3, "двадцать пять" → 25); the words stay in `{имя_текст}`. Works for Russian and English, cardinals and ordinals.
 - **Interrupt a reply**: saying the wake word while Jarvis reads an answer aloud stops it and listens for a new command.

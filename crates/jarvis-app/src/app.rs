@@ -91,6 +91,30 @@ fn main_loop(text_cmd_rx: Receiver<String>, rt: &tokio::runtime::Runtime) -> Res
             continue 'wake_word;
         }
 
+        // the activation hotkey works like the wake word (and stops a reply being read aloud)
+        if crate::hotkey::take_press() {
+            info!("Hotkey: listening for a command");
+            if audio::is_speaking() {
+                audio::interrupt_speech();
+            }
+            ipc::send(IpcEvent::WakeWordDetected);
+            stt::reset_wake_recognizer();
+            stt::reset_speech_recognizer();
+            audio_processing::reset();
+            voices::play_reply();
+            ipc::send(IpcEvent::Listening);
+            recognize_command(&mut frame_buffer, &rt, frame_length, sample_rate, false);
+            was_speaking = false;
+            vad_state = VadState::WaitingForVoice;
+            silence_frames = 0;
+            audio_buffer.clear();
+            stt::reset_wake_recognizer();
+            stt::reset_speech_recognizer();
+            audio_processing::reset();
+            ipc::send(IpcEvent::Idle);
+            continue 'wake_word;
+        }
+
         // ignore the microphone while Jarvis itself is talking, except for the wake word
         // during a long reply: "Джарвис" stops the reply and listens for a new command
         if audio::is_speaking() {

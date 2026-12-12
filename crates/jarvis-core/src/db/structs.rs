@@ -28,6 +28,15 @@ pub struct Settings {
     // audio processing
     pub noise_suppression: NoiseSuppressionBackend,
     pub gain_normalizer: bool,
+    // microphone sensitivity in percent: samples are multiplied by mic_gain / 100
+    #[serde(default = "default_mic_gain")]
+    pub mic_gain: u32,
+
+    // optional global hotkey that starts listening like the wake word
+    #[serde(default)]
+    pub hotkey_enabled: bool,
+    #[serde(default = "default_hotkey")]
+    pub hotkey: String,
 
     #[serde(default = "default_language")]
     pub language: String,
@@ -41,6 +50,8 @@ pub struct Settings {
 fn default_intent_backend() -> String { config::DEFAULT_INTENT_BACKEND.to_string() }
 fn default_slots_backend() -> String { config::DEFAULT_SLOTS_BACKEND.to_string() }
 fn default_vad_backend() -> String { config::DEFAULT_VAD_BACKEND.to_string() }
+fn default_mic_gain() -> u32 { 100 }
+fn default_hotkey() -> String { "ctrl+alt+j".to_string() }
 fn default_language() -> String { crate::i18n::detect_system_language().to_string() }
 
 // ### KEY-VALUE ACCESS
@@ -60,6 +71,9 @@ impl Settings {
             "speech_to_text_engine"     => Some(format!("{:?}", self.speech_to_text_engine)),
             "noise_suppression"         => Some(format!("{:?}", self.noise_suppression)),
             "gain_normalizer"           => Some(self.gain_normalizer.to_string()),
+            "mic_gain"                  => Some(self.mic_gain.to_string()),
+            "hotkey_enabled"            => Some(self.hotkey_enabled.to_string()),
+            "hotkey"                    => Some(self.hotkey.clone()),
             "language"                  => Some(self.language.clone()),
             "api_key__picovoice"        => Some(self.api_keys.picovoice.clone()),
             "api_key__openai"           => Some(self.api_keys.openai.clone()),
@@ -118,6 +132,21 @@ impl Settings {
                     _ => return Err(format!("expected 'true' or 'false', got: '{}'", val)),
                 };
             }
+            "mic_gain" => {
+                let v = val.trim().parse::<u32>()
+                    .map_err(|_| format!("invalid integer: '{}'", val))?;
+                self.mic_gain = v.clamp(10, 1000);
+            }
+            "hotkey_enabled" => {
+                self.hotkey_enabled = match val.to_lowercase().as_str() {
+                    "true"  => true,
+                    "false" => false,
+                    _ => return Err(format!("expected 'true' or 'false', got: '{}'", val)),
+                };
+            }
+            "hotkey" => {
+                self.hotkey = val.trim().to_lowercase();
+            }
             "language" => {
                 self.language = val.to_string();
             }
@@ -169,6 +198,9 @@ impl Settings {
             "ai_base_url",
             "ai_fallback",
             "ai_system_prompt",
+            "mic_gain",
+            "hotkey_enabled",
+            "hotkey",
         ]
     }
 }
@@ -193,6 +225,9 @@ impl Default for Settings {
 
             noise_suppression: config::DEFAULT_NOISE_SUPPRESSION,
             gain_normalizer: config::DEFAULT_GAIN_NORMALIZER,
+            mic_gain: default_mic_gain(),
+            hotkey_enabled: false,
+            hotkey: default_hotkey(),
 
             language: crate::i18n::detect_system_language().to_string(),
 

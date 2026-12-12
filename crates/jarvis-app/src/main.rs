@@ -22,6 +22,7 @@ mod log;
 
 // include app
 mod app;
+mod hotkey;
 
 // include tray
 // @TODO. macOS currently not supported for tray functionality.
@@ -226,6 +227,10 @@ fn main() -> Result<(), String> {
         ipc_rt.block_on(ipc::start_server());
     });
     
+    // microphone sensitivity and the optional activation hotkey (both follow the settings live)
+    recorder::set_gain(settings.lock().mic_gain);
+    hotkey::start(settings.clone());
+
     // start the app (in the background thread)
     let app_rt = Arc::clone(&rt);
     std::thread::spawn(move || {

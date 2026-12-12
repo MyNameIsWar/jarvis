@@ -34,6 +34,9 @@ pub enum IpcEvent {
     // request GUI to reveal/focus window
     RevealWindow,
 
+    // request GUI to reveal the window and open the settings page (tray "Settings")
+    OpenSettings,
+
     // AI answered a phrase that matched no command
     AiAnswer { question: String, text: String },
 }

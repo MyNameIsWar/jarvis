@@ -73,10 +73,31 @@ pub fn init() -> Result<(), ()> {
     Ok(())
 }
 
+// microphone sensitivity in percent (100 = as recorded); changed live from settings
+static MIC_GAIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+pub fn set_gain(percent: u32) {
+    let percent = percent.clamp(10, 1000);
+    if MIC_GAIN.swap(percent, std::sync::atomic::Ordering::Relaxed) != percent {
+        info!("Microphone sensitivity: {}%", percent);
+    }
+}
+
+pub fn apply_gain(frame_buffer: &mut [i16], percent: u32) {
+    if percent == 100 {
+        return;
+    }
+    for s in frame_buffer.iter_mut() {
+        let v = (*s as i32 * percent as i32) / 100;
+        *s = v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+    }
+}
+
 pub fn read_microphone(frame_buffer: &mut [i16]) {
     match RECORDER_TYPE.get().unwrap() {
         RecorderType::PvRecorder => {
             pvrecorder::read_microphone(frame_buffer);
+            apply_gain(frame_buffer, MIC_GAIN.load(std::sync::atomic::Ordering::Relaxed));
         }
         RecorderType::PortAudio => {
             todo!();
@@ -167,5 +188,18 @@ pub fn get_audio_device_name(idx: i32) -> String {
             // not initialized yet, default to pvrecorder
             pvrecorder::get_audio_device_name(idx)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn gain_scales_and_clips() {
+        let mut f = [100i16, -100, 20000, -20000];
+        super::apply_gain(&mut f, 200);
+        assert_eq!(f, [200, -200, i16::MAX, i16::MIN]);
+        let mut g = [100i16];
+        super::apply_gain(&mut g, 50);
+        assert_eq!(g, [50]);
     }
 }

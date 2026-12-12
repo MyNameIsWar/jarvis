@@ -57,6 +57,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             // audio
+            tauri_commands::take_open_settings,
             tauri_commands::pv_get_audio_devices,
             tauri_commands::pv_get_audio_device_name,
             tauri_commands::play_sound,
