@@ -57,6 +57,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             // audio
+            tauri_commands::take_open_settings,
             tauri_commands::pv_get_audio_devices,
             tauri_commands::pv_get_audio_device_name,
             tauri_commands::play_sound,
@@ -68,6 +69,7 @@ fn main() {
             // etc
             tauri_commands::get_app_version,
             tauri_commands::open_log_terminal,
+            tauri_commands::restart_jarvis_app,
             tauri_commands::fit_window,
             tauri_commands::get_accent_color,
             tauri_commands::get_author_name,

@@ -33,6 +33,7 @@ export {
 
 // ### RUNNING STATE
 export const isJarvisRunning = writable(false)
+export { openSettingsRequest } from "./lib/ipc"
 export const jarvisRamUsage = writable(0)
 export const jarvisCpuUsage = writable(0)
 

@@ -242,6 +242,32 @@ export const STEPS: StepDef[] = [
         fields: [{ key: "ms", type: "number", label: { ru: "мс", en: "ms" } }], defaults: { ms: 1000 },
     },
     {
+        do: "clock", group: "utilities", icon: "⏰",
+        label: { ru: "Время, таймер, будильник", en: "Time, timer, alarm" },
+        help: {
+            ru: "Говорит время или дату, ставит таймер («пять минут», «полтора часа»), будильник («в семь утра», «половина восьмого»), напоминание («через 10 минут выключить чайник», «в 7 вечера позвонить маме»), управляет секундомером. В «Значение» обычно ставится переменная из фразы, например {время}. Таймеры живут, пока запущен ассистент.",
+            en: "Says the time or date, sets a timer (“five minutes”), an alarm (“at 7 am”), a reminder (“in 10 minutes turn off the kettle”), runs the stopwatch. “Value” is usually a variable from the phrase, e.g. {время}. Timers live while the assistant runs.",
+        },
+        fields: [
+            {
+                key: "action", type: "select", label: { ru: "Что сделать", en: "Action" }, options: [
+                    { value: "say_time", label: { ru: "сказать время", en: "say the time" } },
+                    { value: "say_date", label: { ru: "сказать дату", en: "say the date" } },
+                    { value: "timer", label: { ru: "таймер", en: "timer" } },
+                    { value: "alarm", label: { ru: "будильник", en: "alarm" } },
+                    { value: "remind", label: { ru: "напоминание", en: "reminder" } },
+                    { value: "timers_list", label: { ru: "какие таймеры стоят", en: "list timers" } },
+                    { value: "timers_cancel", label: { ru: "отменить все таймеры", en: "cancel all timers" } },
+                    { value: "stopwatch_start", label: { ru: "запустить секундомер", en: "start stopwatch" } },
+                    { value: "stopwatch_say", label: { ru: "сколько на секундомере", en: "read stopwatch" } },
+                    { value: "stopwatch_stop", label: { ru: "остановить секундомер", en: "stop stopwatch" } },
+                ],
+            },
+            { key: "value", type: "text", label: { ru: "Значение", en: "Value" }, placeholder: "{время}" },
+            { key: "text", type: "text", label: { ru: "Что сказать по сигналу", en: "Say when it goes off" }, placeholder: "" },
+        ], defaults: { action: "say_time", value: "", text: "" },
+    },
+    {
         do: "wait_text", group: "utilities", icon: "⏳",
         label: { ru: "Ждать надпись в окне", en: "Wait for text in window" },
         help: { ru: "Ждёт, пока в окне программы появится кнопка или надпись с таким текстом (достаточно части), и только потом идёт дальше. Если за отведённое время не появилась, команда останавливается. Без программы смотрит в активное окно.", en: "Waits until the program's window shows a button or label with this text (a part is enough), then goes on. If it does not appear in time, the command stops. Without a program, the active window is watched." },

@@ -5,6 +5,7 @@
     import { SvelteUIProvider } from "@svelteuidev/core"
     import Events from "./Events.svelte"
     import { invoke } from "@tauri-apps/api/core"
+    import { message } from "@tauri-apps/plugin-dialog"
 
     import {
         loadVoiceSetting,
@@ -43,6 +44,18 @@
         stopStatsPolling()
         disableIpc()
     })
+
+    let restarting = false
+    async function restartAssistant() {
+        restarting = true
+        try {
+            await invoke("restart_jarvis_app")
+        } catch (e) {
+            console.warn("restart", e)
+            await message(String(e), { title: "Jarvis", kind: "error" })
+        }
+        restarting = false
+    }
 </script>
 
 <SvelteUIProvider themeObserver="dark" withNormalizeCSS withGlobalStyles>
@@ -51,18 +64,30 @@
 
 <Events />
 
+<div class="corner-buttons">
 <button
-    class="log-button"
+    class="corner-button"
+    disabled={restarting}
+    title={$currentLanguage === "en" ? "Restart the assistant (also a stuck one)" : "Перезапустить ассистента (даже зависшего)"}
+    on:click={restartAssistant}
+>🔄 {restarting ? "…" : $currentLanguage === "en" ? "Restart" : "Перезапуск"}</button>
+<button
+    class="corner-button"
     title={$currentLanguage === "en" ? "Show the live log" : "Показать живой лог"}
     on:click={() => invoke("open_log_terminal").catch(e => console.warn("log", e))}
 >📜 {$currentLanguage === "en" ? "Log" : "Лог"}</button>
+</div>
 
 <style>
-    .log-button {
+    .corner-buttons {
         position: fixed;
         left: 10px;
         bottom: 10px;
         z-index: 50;
+        display: flex;
+        gap: 6px;
+    }
+    .corner-button {
         padding: 3px 9px;
         font-size: 12px;
         color: #8a8d90;
@@ -73,7 +98,10 @@
         opacity: 0.6;
         transition: opacity 0.2s;
     }
-    .log-button:hover {
+    .corner-button:disabled {
+        cursor: wait;
+    }
+    .corner-button:hover {
         opacity: 1;
     }
 </style>

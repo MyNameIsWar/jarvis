@@ -56,9 +56,16 @@ pub fn init_blocking(settings: SettingsManager) {
 
     #[cfg(target_os = "windows")]
     {
+        let mut last_sync = std::time::Instant::now();
         loop {
             if let Ok(event) = menu_channel.try_recv() {
                 handle_menu_event(&event, &settings, &tray_state);
+            }
+
+            // the GUI saves settings from its own process: pick them up and show them in the menu
+            if last_sync.elapsed() >= std::time::Duration::from_secs(1) {
+                last_sync = std::time::Instant::now();
+                sync_from_gui(&settings, &tray_state);
             }
             
             // pump Windows messages
@@ -155,6 +162,39 @@ fn handle_menu_event(event: &MenuEvent, settings: &SettingsManager, tray_state: 
 
 // HELPERS
 
+fn sync_from_gui(settings: &SettingsManager, tray_state: &menu::TrayState) {
+    // compare all values instead of relying on sync(): other threads (the hotkey
+    // watcher) may have picked up the change from disk first
+    static SEEN: parking_lot::Mutex<Option<Vec<(String, String)>>> = parking_lot::Mutex::new(None);
+
+    settings.sync();
+    let now = settings.dump();
+    let prev = SEEN.lock().replace(now.clone());
+    if prev.as_ref() == Some(&now) {
+        return;
+    }
+    tray_state.refresh(settings);
+
+    let value = |list: &[(String, String)], key: &str| {
+        list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+    };
+    if let Some(gain) = value(&now, "mic_gain").and_then(|v| v.parse::<u32>().ok()) {
+        jarvis_core::recorder::set_gain(gain);
+    }
+
+    let Some(prev) = prev else { return };
+    if value(&prev, "language") != value(&now, "language") {
+        if let Some(lang) = value(&now, "language") {
+            i18n::set_language(&lang);
+        }
+    }
+    if value(&prev, "assistant_voice") != value(&now, "assistant_voice") {
+        if let Some(voice) = value(&now, "assistant_voice") {
+            voices::set_current_voice(&voice);
+        }
+    }
+}
+
 fn load_icon_from_bytes(bytes: &[u8]) -> tray_icon::Icon {
     let image = image::load_from_memory(bytes)
         .expect("Failed to load icon")
@@ -186,8 +226,8 @@ fn restart_app() {
 
 fn open_settings() {
     if ipc::has_clients() {
-        info!("GUI is connected, sending reveal event");
-        ipc::send(IpcEvent::RevealWindow);
+        info!("GUI is connected, asking it to open the settings page");
+        ipc::send(IpcEvent::OpenSettings);
     } else {
         info!("GUI not connected, launching jarvis-gui");
         launch_gui();
@@ -209,7 +249,7 @@ fn launch_gui() {
     
     info!("Launching GUI: {:?}", gui_path);
     
-    match Command::new(&gui_path).spawn() {
+    match Command::new(&gui_path).arg("--settings").spawn() {
         Ok(_) => info!("Launched jarvis-gui"),
         Err(e) => error!("Failed to launch jarvis-gui: {}", e),
     }

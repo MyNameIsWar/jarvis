@@ -380,6 +380,12 @@
                 "A part in {braces} becomes a variable: “open {name}” matches “open notepad”, and {name} can be used in steps."
             )}
         </p>
+        <p class="hint">
+            {tr(
+                "Синонимы подставляются сами: «открой ютуб» поймёт и «включи», «запусти», «вруби ютуб». Варианты: «(открой|покажи) ютуб», необязательные слова: «открой [мне] ютуб». Фраза с «=» в начале берётся как есть, без синонимов. Свои синонимы: файл synonyms.toml в папке команд.",
+                "Synonyms are added automatically: “open youtube” also matches “launch”, “start”, “run youtube”. Alternatives: “(open|show) youtube”, optional words: “open [the] site”. A phrase starting with “=” is used as written, without synonyms. Your own synonyms: synonyms.toml in the commands folder."
+            )}
+        </p>
     </section>
 
     <!-- STEPS -->

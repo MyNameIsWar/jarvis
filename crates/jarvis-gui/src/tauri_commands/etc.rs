@@ -171,3 +171,12 @@ pub fn fit_to_work_area(window: &tauri::WebviewWindow, width: f64) -> Result<(),
 pub fn fit_window(window: tauri::WebviewWindow, width: f64) -> Result<(), String> {
     fit_to_work_area(&window, width)
 }
+
+// the tray starts the GUI with --settings to open the settings page; true only once
+static OPEN_SETTINGS_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+pub fn take_open_settings() -> bool {
+    std::env::args().any(|a| a == "--settings")
+        && !OPEN_SETTINGS_TAKEN.swap(true, std::sync::atomic::Ordering::SeqCst)
+}

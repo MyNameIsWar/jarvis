@@ -11,6 +11,8 @@ pub mod time;
 
 pub mod audio;
 pub mod commands;
+pub mod numbers;
+pub mod clock;
 #[cfg(feature = "ai")]
 pub mod ai;
 pub mod config;

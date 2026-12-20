@@ -119,6 +119,60 @@ pub fn set_current_voice(voice_id: &str) {
     }
 }
 
+/// A spoken greeting for the time of day, for voices that have no recorded
+/// time-of-day greetings. None when the voice greets by time itself.
+pub fn greeting_line() -> Option<String> {
+    let voice = get_current_voice()?;
+    let lang = get_current_language();
+    let reactions = voice.reactions.get(&lang).cloned().unwrap_or_default();
+    let period = time::TimeOfDay::now();
+    let recorded = match period {
+        time::TimeOfDay::Morning => &reactions.greet_morning,
+        time::TimeOfDay::Day => &reactions.greet_day,
+        time::TimeOfDay::Evening => &reactions.greet_evening,
+        time::TimeOfDay::Night => &reactions.greet_night,
+    };
+    if !recorded.is_empty() {
+        return None;
+    }
+    let custom = match period {
+        time::TimeOfDay::Morning => &reactions.greet_say_morning,
+        time::TimeOfDay::Day => &reactions.greet_say_day,
+        time::TimeOfDay::Evening => &reactions.greet_say_evening,
+        time::TimeOfDay::Night => &reactions.greet_say_night,
+    };
+    let lines: Vec<String> = if !custom.is_empty() {
+        custom.clone()
+    } else {
+        default_greetings(period, &lang).iter().map(|s| s.to_string()).collect()
+    };
+    let line = lines.choose(&mut rand::thread_rng())?.trim().to_string();
+    if line.is_empty() || line == "-" {
+        return None;
+    }
+    let now = chrono::Local::now();
+    Some(
+        line.replace("{время}", &now.format("%H:%M").to_string())
+            .replace("{time}", &now.format("%H:%M").to_string())
+            .replace("{дата}", &crate::clock::spoken_date(now.date_naive(), &lang))
+            .replace("{date}", &crate::clock::spoken_date(now.date_naive(), &lang)),
+    )
+}
+
+fn default_greetings(period: time::TimeOfDay, lang: &str) -> &'static [&'static str] {
+    use time::TimeOfDay::*;
+    match (lang, period) {
+        ("en", Morning) => &["Good morning, sir.", "Good morning. It is {time}.", "Morning, sir. All systems are online."],
+        ("en", Day) => &["Good afternoon, sir.", "Good afternoon. It is {time}.", "Welcome back, sir."],
+        ("en", Evening) => &["Good evening, sir.", "Good evening. It is {time}.", "Good evening, sir. What are we doing tonight?"],
+        ("en", Night) => &["Working late, sir?", "Good night, sir. It is {time}.", "It is {time}, sir. Burning the midnight oil?"],
+        (_, Morning) => &["Доброе утро, сэр.", "Доброе утро. Сейчас {время}.", "С добрым утром, сэр. Все системы в норме."],
+        (_, Day) => &["Добрый день, сэр.", "Добрый день. Сейчас {время}.", "С возвращением, сэр."],
+        (_, Evening) => &["Добрый вечер, сэр.", "Добрый вечер. Сейчас {время}.", "Добрый вечер, сэр. Чем займёмся?"],
+        (_, Night) => &["Доброй ночи, сэр.", "Не спится, сэр? Сейчас {время}.", "Поздновато, сэр. На часах {время}."],
+    }
+}
+
 fn get_current_language() -> String {
     DB.get()
         .map(|db| db.read().language.clone())

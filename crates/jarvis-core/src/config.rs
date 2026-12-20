@@ -167,8 +167,9 @@ pub const DEFAULT_NOISE_SUPPRESSION: NoiseSuppressionBackend = NoiseSuppressionB
 pub const DEFAULT_GAIN_NORMALIZER: bool = false;
 
 // AI answers (OpenAI-compatible chat completions)
-pub const DEFAULT_AI_MODEL: &str = "gpt-5.4-mini";
-pub const DEFAULT_AI_BASE_URL: &str = "https://api.openai.com/v1";
+/// OpenRouter's router that picks one of the free models (an OpenRouter key is still needed)
+pub const DEFAULT_AI_MODEL: &str = "openrouter/free";
+pub const DEFAULT_AI_BASE_URL: &str = "https://openrouter.ai/api/v1";
 
 // VAD settings
 pub const VAD_ENERGY_THRESHOLD: f32 = 100.0;  // RMS threshold for energy-based VAD

@@ -11,7 +11,12 @@ static PEAK_ALLOC: PeakAlloc = PeakAlloc;
 static SYS: Lazy<Mutex<System>> = Lazy::new(|| {
     Mutex::new(System::new_with_specifics(
         RefreshKind::nothing()
-            .with_processes(ProcessRefreshKind::nothing().with_memory().with_cpu())
+            .with_processes(
+                ProcessRefreshKind::nothing()
+                    .with_memory()
+                    .with_cpu()
+                    .with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
+            )
             .with_cpu(CpuRefreshKind::everything())
     ))
 });
@@ -22,15 +27,50 @@ static COMPONENTS: Lazy<Mutex<Components>> = Lazy::new(|| {
 
 const JARVIS_APP_NAME: &str = "jarvis-app";
 
+/// The assistant itself, not a copy that a browser started as the extension's
+/// native messaging relay (`jarvis-app.exe chrome-extension://...`).
+fn is_assistant(process: &sysinfo::Process) -> bool {
+    let name = process.name().to_string_lossy().to_lowercase();
+    name.contains(JARVIS_APP_NAME)
+        && !process.cmd().iter().any(|a| a.to_string_lossy().starts_with("chrome-extension://"))
+}
+
 /// Find jarvis-app process and return its PID
 fn find_jarvis_app_pid(sys: &System) -> Option<Pid> {
-    for (pid, process) in sys.processes() {
-        let name = process.name().to_string_lossy().to_lowercase();
-        if name.contains(JARVIS_APP_NAME) {
-            return Some(*pid);
+    sys.processes().iter().find(|(_, p)| is_assistant(p)).map(|(pid, _)| *pid)
+}
+
+/// Stop every assistant process (also a hung one) and start it again.
+#[tauri::command]
+pub async fn restart_jarvis_app() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(restart_blocking).await.map_err(|e| e.to_string())?
+}
+
+fn restart_blocking() -> Result<(), String> {
+    {
+        let mut sys = SYS.lock().unwrap();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        for process in sys.processes().values().filter(|p| is_assistant(p)) {
+            process.kill();
         }
     }
-    None
+    // wait until they are gone, so the new one can take the ports and the microphone
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let running = {
+            let mut sys = SYS.lock().unwrap();
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+            find_jarvis_app_pid(&sys).is_some()
+        };
+        if !running {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("the old assistant process did not stop".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    run_jarvis_app()
 }
 
 #[derive(serde::Serialize)]

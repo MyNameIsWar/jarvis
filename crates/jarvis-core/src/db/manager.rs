@@ -24,13 +24,20 @@ impl SettingsManager {
         Self { inner: arc }
     }
 
+    // pick up changes the other process (GUI or assistant) saved to disk
+    pub fn sync(&self) -> bool {
+        super::sync_from_disk(&self.inner)
+    }
+
     // read a setting by key
     pub fn read(&self, key: &str) -> Option<String> {
+        self.sync();
         self.inner.read().get(key)
     }
 
     // write a setting by key, auto-saves to disk
     pub fn write(&self, key: &str, val: &str) -> Result<(), String> {
+        self.sync();
         let snapshot = {
             let mut settings = self.inner.write();
             settings.set(key, val)?;
@@ -45,6 +52,7 @@ impl SettingsManager {
 
     // write multiple settings at once, single save
     pub fn write_many(&self, pairs: &[(&str, &str)]) -> Result<(), String> {
+        self.sync();
         let snapshot = {
             let mut settings = self.inner.write();
             for (key, val) in pairs {

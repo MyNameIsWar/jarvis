@@ -156,7 +156,14 @@ pub fn run(
         patterns.extend(cmd.get_all_phrases());
         for p in patterns.iter().filter(|p| p.contains('{')) {
             if let Some(values) = steps::match_pattern(p, &phrase) {
-                locals.extend(values);
+                for (name, value) in values {
+                    // spoken numbers become digits ("третью" -> "3"); the words stay in {имя_текст}
+                    let digits = crate::numbers::normalize(&value);
+                    if digits != value {
+                        locals.insert(format!("{}_текст", name), value);
+                    }
+                    locals.insert(name, digits);
+                }
                 break;
             }
         }
@@ -384,10 +391,15 @@ fn run_step(step: &Step, ctx: &mut Ctx) -> Result<Flow, String> {
         Step::WaitPhrase { save_to, timeout_ms } => {
             let heard = wait_phrase(Duration::from_millis(*timeout_ms)).unwrap_or_default();
             ctx.locals.remove(save_to);
-            set_var(save_to, &heard);
+            let digits = crate::numbers::normalize(&heard);
+            if digits != heard {
+                set_var(&format!("{}_текст", save_to), &heard);
+            }
+            set_var(save_to, &digits);
         }
         Step::AimCursor => super::aim::run(|t| wait_phrase(t))?,
         Step::HoverElement { name } => super::uia::hover(&ctx.fill(name))?,
+        Step::Clock { action, value, text } => clock_step(action, &ctx.fill(value), &ctx.fill(text))?,
         Step::WaitText { text, process, timeout_ms } => {
             let (text, process) = (ctx.fill(text), ctx.fill(process));
             let deadline = std::time::Instant::now() + Duration::from_millis(*timeout_ms);
@@ -667,6 +679,143 @@ pub(crate) mod input {
     }
 }
 
+// ### TIME, TIMERS, ALARMS, STOPWATCH
+
+struct Timer {
+    id: u64,
+    at: chrono::NaiveDateTime,
+    label: String,
+}
+
+static TIMERS: Lazy<Mutex<Vec<Timer>>> = Lazy::new(|| Mutex::new(Vec::new()));
+static NEXT_TIMER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static STOPWATCH: Lazy<Mutex<Option<std::time::Instant>>> = Lazy::new(|| Mutex::new(None));
+
+fn tr(ru: &str, en: &str) -> String {
+    if i18n::get_language() == "en" { en.to_string() } else { ru.to_string() }
+}
+
+/// Run `message` at `at` in the background (spoken and shown as a notification).
+fn schedule_alert(at: chrono::NaiveDateTime, label: String, message: String) {
+    let id = NEXT_TIMER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    TIMERS.lock().push(Timer { id, at, label });
+    std::thread::spawn(move || {
+        loop {
+            if !TIMERS.lock().iter().any(|t| t.id == id) {
+                return; // cancelled
+            }
+            if crate::clock::now() >= at {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        TIMERS.lock().retain(|t| t.id != id);
+        info!("Timer {} went off: {}", id, message);
+        platform::notify("Jarvis", &message);
+        if let Err(e) = speak(&message) {
+            warn!("Timer speech failed: {}", e);
+        }
+    });
+}
+
+fn clock_step(action: &str, value: &str, text: &str) -> Result<(), String> {
+    use crate::clock::*;
+    let lang = i18n::get_language();
+    let now = now();
+    match action {
+        "say_time" => speak(&format!("{} {}", tr("Сейчас", "It is"), spoken_time(now.time(), &lang)))?,
+        "say_date" => speak(&format!("{} {}", tr("Сегодня", "Today is"), spoken_date(now.date(), &lang)))?,
+        "timer" => {
+            let Some(secs) = parse_duration(value) else {
+                speak(&tr("Не понял, на сколько поставить таймер.", "I did not catch how long the timer should be."))?;
+                return Err(format!("timer: cannot read a duration from “{}”", value));
+            };
+            let label = spoken_duration(secs, &lang);
+            let message = if text.trim().is_empty() {
+                format!("{} {}", tr("Время вышло. Таймер на", "Time is up. The timer for"), label)
+            } else {
+                text.to_string()
+            };
+            schedule_alert(now + chrono::Duration::seconds(secs), format!("{} {}", tr("таймер на", "timer for"), label), message);
+            speak(&format!("{} {}", tr("Таймер на", "Timer set for"), label))?;
+        }
+        "alarm" => {
+            let Some(time) = parse_clock_time(value) else {
+                speak(&tr("Не понял, на какое время ставить будильник.", "I did not catch the alarm time."))?;
+                return Err(format!("alarm: cannot read a time from “{}”", value));
+            };
+            let at = next_occurrence(time, now);
+            let spoken = spoken_time(time, &lang);
+            let message = if text.trim().is_empty() {
+                format!("{} {}", tr("Подъём, сэр. Сейчас", "Wake up, sir. It is"), spoken)
+            } else {
+                text.to_string()
+            };
+            schedule_alert(at, format!("{} {}", tr("будильник на", "alarm at"), spoken), message);
+            speak(&format!("{} {}", tr("Будильник на", "Alarm set for"), spoken))?;
+        }
+        "remind" => {
+            let Some((at, what)) = parse_reminder(value, now) else {
+                speak(&tr("Не понял, когда напомнить.", "I did not catch when to remind you."))?;
+                return Err(format!("remind: cannot read a time from “{}”", value));
+            };
+            let what = if what.is_empty() { text.to_string() } else { what };
+            let message = if what.is_empty() {
+                tr("Вы просили напомнить.", "You asked me to remind you.")
+            } else {
+                format!("{} {}", tr("Напоминаю:", "Reminder:"), what)
+            };
+            let when = if at.date() == now.date() {
+                format!("{} {}", tr("в", "at"), spoken_time(at.time(), &lang))
+            } else {
+                format!("{} {}", tr("завтра в", "tomorrow at"), spoken_time(at.time(), &lang))
+            };
+            schedule_alert(at, format!("{} {}", tr("напоминание", "reminder"), when), message);
+            speak(&format!("{} {}", tr("Хорошо, напомню", "OK, I will remind you"), when))?;
+        }
+        "timers_list" => {
+            let timers = TIMERS.lock();
+            if timers.is_empty() {
+                drop(timers);
+                speak(&tr("Таймеров и будильников нет.", "There are no timers or alarms."))?;
+            } else {
+                let mut list: Vec<String> = timers
+                    .iter()
+                    .map(|t| {
+                        let left = (t.at - now).num_seconds().max(0);
+                        format!("{}, {} {}", t.label, tr("осталось", "left"), spoken_duration(left, &lang))
+                    })
+                    .collect();
+                list.sort();
+                drop(timers);
+                speak(&list.join(". "))?;
+            }
+        }
+        "timers_cancel" => {
+            let n = { let mut t = TIMERS.lock(); let n = t.len(); t.clear(); n };
+            speak(&if n == 0 { tr("Отменять нечего.", "Nothing to cancel.") } else { tr("Все таймеры и напоминания отменены.", "All timers and reminders are cancelled.") })?;
+        }
+        "stopwatch_start" => {
+            *STOPWATCH.lock() = Some(std::time::Instant::now());
+            speak(&tr("Секундомер запущен.", "Stopwatch started."))?;
+        }
+        "stopwatch_say" | "stopwatch_stop" => {
+            let started = if action == "stopwatch_stop" { STOPWATCH.lock().take() } else { *STOPWATCH.lock() };
+            match started {
+                Some(t) => {
+                    let secs = t.elapsed().as_secs() as i64;
+                    let lead = if action == "stopwatch_stop" { tr("Секундомер остановлен:", "Stopwatch stopped at") } else { tr("На секундомере", "The stopwatch shows") };
+                    set_var("секундомер", &secs.to_string());
+                    speak(&format!("{} {}", lead, spoken_duration(secs, &lang)))?;
+                }
+                None => speak(&tr("Секундомер не запущен.", "The stopwatch is not running."))?,
+            }
+        }
+        other => return Err(format!("clock: unknown action `{}`", other)),
+    }
+    Ok(())
+}
+
 mod platform {
     use super::*;
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
@@ -791,13 +940,21 @@ mod platform {
                 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
                 [Console]::InputEncoding = [Text.Encoding]::UTF8; \
                 $s.Speak([Console]::In.ReadToEnd())";
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let mut child = Command::new("powershell")
                 .args(["-NoProfile", "-NonInteractive", "-Command", script])
                 .stdin(Stdio::piped())
+                .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| e.to_string())?;
-            child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-            child.wait().map_err(|e| e.to_string())?;
+            // saying the wake word kills this process (see audio::interrupt_speech)
+            crate::audio::set_tts_process(Some(child.id()));
+            let written = child.stdin.take().unwrap().write_all(text.as_bytes());
+            let waited = child.wait();
+            crate::audio::set_tts_process(None);
+            written.map_err(|e| e.to_string())?;
+            waited.map_err(|e| e.to_string())?;
             Ok(())
         }
         #[cfg(not(windows))]

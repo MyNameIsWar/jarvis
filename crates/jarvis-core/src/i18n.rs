@@ -193,3 +193,17 @@ pub fn get_translations_for(lang: &str) -> HashMap<String, String> {
     
     result
 }
+#[cfg(test)]
+mod ftl_tests {
+    use super::*;
+
+    // a broken .ftl makes every program panic on start (the GUI closes instantly)
+    #[test]
+    fn locales_parse_without_errors() {
+        for (name, src) in [("ru", LOCALE_RU), ("en", LOCALE_EN)] {
+            if let Err((_, errors)) = FluentResource::try_new(src.to_string()) {
+                panic!("{}.ftl: {:?}", name, errors);
+            }
+        }
+    }
+}

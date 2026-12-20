@@ -1,0 +1,72 @@
+# Time, date, timers, alarms, reminders and the stopwatch (builder step "clock").
+# Timers and alarms live while the assistant is running.
+
+[[commands]]
+id = "clock_time"
+type = "steps"
+phrases.ru = ["который час", "сколько времени", "сколько сейчас времени", "скажи время"]
+phrases.en = ["what time is it", "tell me the time"]
+steps = [{ do = "clock", action = "say_time" }]
+
+[[commands]]
+id = "clock_date"
+type = "steps"
+phrases.ru = ["какое сегодня число", "какой сегодня день", "какая сегодня дата", "скажи дату"]
+phrases.en = ["what is the date today", "what day is it"]
+steps = [{ do = "clock", action = "say_date" }]
+
+[[commands]]
+id = "clock_timer"
+type = "steps"
+phrases.ru = ["поставь таймер на {время}", "таймер на {время}", "засеки {время}"]
+phrases.en = ["set a timer for {время}", "timer for {время}"]
+steps = [{ do = "clock", action = "timer", value = "{время}" }]
+
+[[commands]]
+id = "clock_alarm"
+type = "steps"
+phrases.ru = ["поставь будильник на {время}", "разбуди меня в {время}", "будильник на {время}"]
+phrases.en = ["set an alarm for {время}", "wake me up at {время}"]
+steps = [{ do = "clock", action = "alarm", value = "{время}" }]
+
+[[commands]]
+id = "clock_remind"
+type = "steps"
+phrases.ru = ["напомни {что}", "напомни мне {что}"]
+phrases.en = ["remind me {что}"]
+steps = [{ do = "clock", action = "remind", value = "{что}" }]
+
+[[commands]]
+id = "clock_timers_list"
+type = "steps"
+phrases.ru = ["какие стоят таймеры", "сколько осталось на таймере", "какие напоминания"]
+phrases.en = ["what timers are set", "how much time is left"]
+steps = [{ do = "clock", action = "timers_list" }]
+
+[[commands]]
+id = "clock_timers_cancel"
+type = "steps"
+phrases.ru = ["отмени таймер", "отмени все таймеры", "отмени будильник", "отмени напоминания"]
+phrases.en = ["cancel the timer", "cancel all timers", "cancel the alarm"]
+steps = [{ do = "clock", action = "timers_cancel" }]
+
+[[commands]]
+id = "clock_stopwatch_start"
+type = "steps"
+phrases.ru = ["запусти секундомер", "включи секундомер"]
+phrases.en = ["start the stopwatch"]
+steps = [{ do = "clock", action = "stopwatch_start" }]
+
+[[commands]]
+id = "clock_stopwatch_say"
+type = "steps"
+phrases.ru = ["сколько на секундомере", "сколько прошло"]
+phrases.en = ["how long has it been", "check the stopwatch"]
+steps = [{ do = "clock", action = "stopwatch_say" }]
+
+[[commands]]
+id = "clock_stopwatch_stop"
+type = "steps"
+phrases.ru = ["останови секундомер", "стоп секундомер", "выключи секундомер"]
+phrases.en = ["stop the stopwatch"]
+steps = [{ do = "clock", action = "stopwatch_stop" }]
