@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Conversation mode**: "Джарвис, давай поговорим" ("let's talk") keeps listening without the wake word; phrases that match a command run it, the rest go to the AI (even with "Answer with AI" off). "Хватит", "режим команд" ("enough", "command mode") or two minutes of silence switch back. Needs a configured AI service.
 - **Microphone sensitivity** slider in Settings → Devices (25–400%), applied live.
 - **Activation hotkey** (optional, off by default): starts listening without the wake word and stops a reply being read aloud. The combination is recorded by pressing it in Settings → Devices.
 - **Tray "Settings"** opens the settings page, not just the main window.

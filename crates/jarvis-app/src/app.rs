@@ -1,7 +1,7 @@
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 
-use jarvis_core::{audio, audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
+use jarvis_core::{audio, conversation, audio_buffer::AudioRingBuffer, audio_processing, commands, config, listener, recorder, stt, intent, voices, ipc::{self, IpcEvent}, i18n, slots};
 use rand::seq::SliceRandom;
 
 use crate::should_stop;
@@ -243,6 +243,18 @@ fn recognize_command(
     sample_rate: usize,
     prefed_audio: bool
 ) {
+    listen_for_commands(frame_buffer, rt, frame_length, sample_rate, prefed_audio);
+    // conversation mode only lives while the microphone stays open
+    conversation::stop();
+}
+
+fn listen_for_commands(
+    frame_buffer: &mut [i16],
+    rt: &tokio::runtime::Runtime,
+    frame_length: usize,
+    sample_rate: usize,
+    prefed_audio: bool
+) {
     let mut audio_buffer = AudioRingBuffer::new(2.0, frame_length, sample_rate);
     let mut vad_state = if prefed_audio {
         VadState::VoiceActive
@@ -266,6 +278,7 @@ fn recognize_command(
         // ignore the microphone while Jarvis itself is talking (reply sound, spoken answer)
         if audio::is_speaking() {
             recorder::read_microphone(frame_buffer);
+            conversation::touch();
             was_speaking = true;
             silence_frames = 0;
             start = SystemTime::now();
@@ -297,7 +310,7 @@ fn recognize_command(
                     silence_frames += 1;
                     
                     if silence_frames > silence_threshold {
-                        if commands::runner::needs_voice() {
+                        if commands::runner::needs_voice() || conversation_goes_on() {
                             silence_frames = 0;
                             start = SystemTime::now();
                         } else {
@@ -377,7 +390,36 @@ fn recognize_command(
                     }
 
                     first_recognition = false;
-                    
+                    conversation::touch();
+
+                    // "давай поговорим" / "хватит": switch conversation mode
+                    let lang = i18n::get_language();
+                    match conversation::detect(&recognized_voice, &lang, config::get_wake_phrases(&lang)) {
+                        Some(conversation::Switch::Start) => {
+                            ipc::send(IpcEvent::Idle);
+                            if !jarvis_core::ai::current_config().is_configured() {
+                                say_line("no_ai");
+                                return;
+                            }
+                            conversation::start();
+                            say_line("start");
+                            stt::reset_speech_recognizer();
+                            vad_state = VadState::WaitingForVoice;
+                            silence_frames = 0;
+                            start = SystemTime::now();
+                            audio_buffer.clear();
+                            ipc::send(IpcEvent::Listening);
+                            continue;
+                        }
+                        Some(conversation::Switch::Stop) if conversation::is_active() => {
+                            conversation::stop();
+                            say_line("stop");
+                            ipc::send(IpcEvent::Idle);
+                            return;
+                        }
+                        _ => {}
+                    }
+
                     // filter activation phrases
                     // for tbr in config::ASSISTANT_PHRASES_TBR {
                     //     recognized_voice = recognized_voice.replace(tbr, "");
@@ -400,7 +442,7 @@ fn recognize_command(
                     // execute command and check if we should chain
                     let should_chain = execute_command(&recognized_voice, rt);
                     
-                    if should_chain {
+                    if should_chain || conversation::is_active() {
                         // chain: reset and continue listening
                         info!("Chaining enabled, continuing to listen...");
                         stt::reset_speech_recognizer();
@@ -424,7 +466,7 @@ fn recognize_command(
                     silence_frames += 1;
                     
                     if silence_frames > silence_threshold {
-                        if commands::runner::needs_voice() {
+                        if commands::runner::needs_voice() || conversation_goes_on() {
                             silence_frames = 0;
                             start = SystemTime::now();
                         } else {
@@ -438,7 +480,9 @@ fn recognize_command(
         
         // timeout
         if let Ok(elapsed) = start.elapsed() {
-            if elapsed > config::CMS_WAIT_DELAY && commands::runner::needs_voice() {
+            if elapsed > config::CMS_WAIT_DELAY
+                && (commands::runner::needs_voice() || conversation_goes_on())
+            {
                 start = SystemTime::now();
             } else if elapsed > config::CMS_WAIT_DELAY {
                 info!("Command timeout, returning to wake word mode.");
@@ -529,7 +573,9 @@ fn execute_command(text: &str, rt: &tokio::runtime::Runtime) -> bool {
                 ipc::send(IpcEvent::Error { message: msg.to_string() });
             }
         }
-    } else if jarvis_core::ai::fallback_enabled() {
+    } else if jarvis_core::ai::fallback_enabled()
+        || (conversation::is_active() && jarvis_core::ai::current_config().is_configured())
+    {
         info!("No command found, asking AI: {}", text);
         ask_ai(text.to_string());
     } else {
@@ -560,6 +606,30 @@ fn ask_ai(question: String) {
             error!("{}", e);
             voices::play_error();
             ipc::send(IpcEvent::Error { message: e });
+        }
+    });
+}
+
+/// In conversation mode silence doesn't end listening, until the idle limit.
+fn conversation_goes_on() -> bool {
+    if !conversation::is_active() {
+        return false;
+    }
+    if conversation::idle_expired() {
+        info!("Conversation idle for too long, back to wake word mode.");
+        conversation::stop();
+        say_line("idle");
+        return false;
+    }
+    true
+}
+
+/// Say a conversation mode line in the background.
+fn say_line(what: &'static str) {
+    let text = conversation::line(&i18n::get_language(), what);
+    std::thread::spawn(move || {
+        if let Err(e) = commands::runner::speak(text) {
+            warn!("Cannot say the conversation line: {}", e);
         }
     });
 }

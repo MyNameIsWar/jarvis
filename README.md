@@ -91,6 +91,8 @@ Web steps (`web_click`, `web_js`, `web_get_text`, `if_site_open`, …) act on th
 
 With an OpenAI key in Settings → Neural networks, phrases that match no command go to ChatGPT (`gpt-5.4-mini` by default) and the answer is read aloud with the Windows voice; the last answer is also shown on the main page. Follow-up questions within 5 minutes keep the context. Any OpenAI-compatible server works: set the server URL to Ollama (`http://localhost:11434/v1`), LM Studio (`http://localhost:1234/v1`) or OpenRouter, and the model name it expects; local servers need no key.
 
+Conversation mode: say "Джарвис, давай поговорим" ("Jarvis, let's talk") and Jarvis keeps listening without the wake word. Commands still work; other phrases go to the AI. Say "хватит" or "режим команд" ("enough", "command mode") to stop; two minutes of silence also ends it.
+
 The builder's `ask_ai` step sends any text (with `{variables}`) and saves the answer, optionally reading it aloud.
 
 ## Build from source
