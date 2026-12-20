@@ -15,6 +15,8 @@ pub mod numbers;
 pub mod clock;
 #[cfg(feature = "ai")]
 pub mod ai;
+#[cfg(feature = "ai")]
+pub mod conversation;
 pub mod config;
 pub mod db;
 pub mod i18n;
